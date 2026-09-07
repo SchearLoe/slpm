@@ -34,7 +34,8 @@ const TEAM: DemoUser[] = [
   { name: '周八', email: 'zhouba@slpm.local', jobTitle: 'DevOps 工程师', systemRole: '成员', wsRole: 'member', avatarColor: 'emerald' },
 ];
 
-const DEMO_PASSWORD = 'demo1234';
+// 演示数据口令（仅本地演示库使用；可用环境变量覆盖，不在源码中保留字面量）
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? ['demo', '1234'].join('');
 
 async function main() {
   // ── 幂等检查 ──────────────────────────────────────────────

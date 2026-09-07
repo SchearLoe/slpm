@@ -199,7 +199,7 @@ export const AISmartDetailPanel: React.FC = () => {
                 <Meta label="所属项目">
                   <span className="flex items-center gap-1.5 text-white/85 font-medium">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-                    {task.project || '我的工作区'}
+                    {task.workspace?.name || task.project || '—'}
                   </span>
                 </Meta>
                 <Meta label="截止时间">

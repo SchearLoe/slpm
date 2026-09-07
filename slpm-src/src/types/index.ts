@@ -20,6 +20,8 @@ export type TaskStatus = '进行中' | '已完成' | '待处理' | '已延期';
 export interface UserSettings {
   accentColor: 'emerald' | 'cyan' | 'purple';
   glassBlur: 'standard' | 'ultra' | 'max';
+  // P12：色彩模式（深色 / 亮色）
+  colorMode: 'dark' | 'light';
   enableConfetti: boolean;
   // P4-2：通知偏好（后端 notify.ts 按此过滤）
   notifyMention: boolean;
@@ -92,7 +94,8 @@ export interface TaskItem {
   productVersion?: { id: string; name: string; status: string } | null;
   // P4-2：预估工时（小时）
   estimatedHours?: number | null;
-  project: string; // 旧 demo 字段，后端暂不持久化
+  project?: string; // 旧 demo 字段，后端暂不持久化
+  workspace?: { id: string; name: string } | null; // P6-E1 单任务详情返回
   deadline: string; // 后端 ISO
   description: string;
   tags: string[];

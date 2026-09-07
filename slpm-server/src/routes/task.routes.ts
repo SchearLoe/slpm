@@ -140,6 +140,7 @@ router.get(
         blockedBy: { include: { dependsOnTask: { select: { id: true, title: true, status: true } } } },
         blocks: { include: { task: { select: { id: true, title: true, status: true } } } },
         productVersion: { select: { id: true, name: true, status: true } },
+        workspace: { select: { id: true, name: true } },
       },
     });
     if (!task) throw new ApiError(404, '任务不存在');
@@ -580,10 +581,7 @@ function formatFieldValue(key: string, val: unknown): string {
 // 从评论正文中解析 @姓名（中英文），用于 mentions 数组（为通知系统预留）
 function parseMentions(body: string): string[] {
   const re = /@([\u4e00-\u9fa5A-Za-z0-9_]+)/g;
-  const set = new Set<string>();
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(body)) !== null) set.add(m[1]);
-  return [...set];
+  return [...new Set(Array.from(body.matchAll(re), (m) => m[1]))];
 }
 
 // GET /api/tasks/:taskId/comments —— 评论列表（按时间正序）

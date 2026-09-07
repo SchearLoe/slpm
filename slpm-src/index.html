@@ -8,6 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+      // P12 防闪烁：在 CSS/JS 加载前恢复上次选择的色彩模式（与 AppContext 的 COLOR_MODE_KEY 一致）
+      try {
+        if (localStorage.getItem('slpm.colorMode') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch (e) { /* ignore */ }
+    </script>
   </head>
   <body class="h-full bg-black text-white font-sans antialiased overflow-hidden">
     <div id="root" class="h-full w-full"></div>

@@ -27,12 +27,12 @@ export const FileVersionHistory: React.FC<{ file: FileRecord }> = ({ file }) => 
     );
   }
 
-  // 仅一个版本且等于当前版本时，无需展示历史
-  if (versions.length <= 1) {
+  // 无任何归档版本时无需展示历史（versions 只含归档的旧版本，不含当前版本）
+  if (versions.length === 0) {
     return (
       <div className="pt-2 border-t border-white/[0.06] flex items-center gap-1.5 text-[11px] text-white/30">
         <History className="w-3 h-3" />
-        版本历史：当前为首个版本（v{currentVersion}），重新上传同名文件会产生新版本
+        版本历史：当前为 v{currentVersion}，重新上传同名文件会产生新版本
       </div>
     );
   }

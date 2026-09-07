@@ -10,6 +10,7 @@ const router = Router();
 const DEFAULT_SETTINGS = {
   accentColor: 'emerald',
   glassBlur: 'ultra',
+  colorMode: 'dark',
   enableConfetti: true,
   // P4-2：通知偏好
   notifyMention: true,
@@ -21,6 +22,8 @@ const DEFAULT_SETTINGS = {
 const updateSchema = z.object({
   accentColor: z.enum(['emerald', 'cyan', 'purple']).optional(),
   glassBlur: z.enum(['standard', 'ultra', 'max']).optional(),
+  // P12：色彩模式（深色 / 亮色）
+  colorMode: z.enum(['dark', 'light']).optional(),
   enableConfetti: z.boolean().optional(),
   // P4-2：通知偏好（@提及 / 任务指派 / 截止提醒）
   notifyMention: z.boolean().optional(),
@@ -42,6 +45,7 @@ router.get(
         ? {
             accentColor: record.accentColor as 'emerald' | 'cyan' | 'purple',
             glassBlur: record.glassBlur as 'standard' | 'ultra' | 'max',
+            colorMode: (record.colorMode as 'dark' | 'light') ?? 'dark',
             enableConfetti: record.enableConfetti,
             notifyMention: record.notifyMention,
             notifyAssign: record.notifyAssign,
@@ -69,6 +73,7 @@ router.put(
         userId: req.user!.sub,
         accentColor: data.accentColor ?? DEFAULT_SETTINGS.accentColor,
         glassBlur: data.glassBlur ?? DEFAULT_SETTINGS.glassBlur,
+        colorMode: data.colorMode ?? DEFAULT_SETTINGS.colorMode,
         enableConfetti: data.enableConfetti ?? DEFAULT_SETTINGS.enableConfetti,
         notifyMention: data.notifyMention ?? DEFAULT_SETTINGS.notifyMention,
         notifyAssign: data.notifyAssign ?? DEFAULT_SETTINGS.notifyAssign,
@@ -81,6 +86,7 @@ router.put(
       settings: {
         accentColor: record.accentColor as 'emerald' | 'cyan' | 'purple',
         glassBlur: record.glassBlur as 'standard' | 'ultra' | 'max',
+        colorMode: (record.colorMode as 'dark' | 'light') ?? 'dark',
         enableConfetti: record.enableConfetti,
         notifyMention: record.notifyMention,
         notifyAssign: record.notifyAssign,

@@ -18,6 +18,8 @@ import {
   Package,
   Layers,
   Camera,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { NavTab } from '@/types';
 import { clsx } from 'clsx';
@@ -51,7 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
   const { show, ToastEl } = useToast();
   const { user, logout, refreshUser } = useAuth();
   // P1-2：从 AppContext 取真实工作区（替代原硬编码 + 本地 state）
-  const { workspaces, currentWorkspace, setCurrentWorkspace, addWorkspace, currentRole, products, currentProduct, setCurrentProduct } = useApp();
+  const { workspaces, currentWorkspace, setCurrentWorkspace, addWorkspace, currentRole, products, currentProduct, setCurrentProduct, colorMode, setColorMode } = useApp();
   // P2-1：按角色排序导航
   const roleCfg = getRoleConfig(currentRole);
   const sortedNavItems = roleCfg.navOrder
@@ -77,6 +79,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
   // P7 安全修复：职位展示字段改用 jobTitle（与权限 role 物理分离，防提权）
   const [profile, setProfile] = useState({ name: user?.name || '', role: user?.jobTitle || '', email: user?.email || '' });
 
+  // P12：深色/亮色快捷切换 —— DOM 立即生效（AppContext useEffect），乐观落库
+  const toggleColorMode = async () => {
+    const next = colorMode === 'light' ? 'dark' : 'light';
+    setColorMode(next);
+    try {
+      await api.put('/settings', { colorMode: next });
+    } catch {
+      /* 保存失败不回滚 UI，下次登录会恢复服务端设置 */
+    }
+  };
+
   // P4-1：真实保存个人资料（PATCH /auth/me）
   const saveProfile = async () => {
     if (savingProfile) return;
@@ -94,8 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
   };
 
   // P4-1：真实头像上传（POST /auth/avatar → 刷新用户）
-  const uploadAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const uploadAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {    const file = e.target.files?.[0];
     e.target.value = ''; // 允许重复选择同一文件
     if (!file) return;
     try {
@@ -333,29 +345,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
             </AnimatePresence>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setProfileOpen(true)}
-            className="w-full liquid-pill flex items-center justify-between px-2.5 py-2 hover:border-white/20 transition-colors"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full liquid-icon-well flex items-center justify-center text-[11px] font-bold text-white/90 shrink-0 overflow-hidden">
-                {user?.avatar && user.avatar.startsWith('avatars/') ? (
-                  <img src={`/api/auth/avatar/${user.avatar.split('/').pop()}`} alt={profile.name} className="w-full h-full object-cover" />
-                ) : (
-                  user?.avatar || profile.name.slice(0, 2).toUpperCase()
-                )}
-              </div>
-              <div className="min-w-0 text-left">
-                <div className="text-[12px] font-semibold text-white leading-tight truncate">{profile.name}</div>
-                <div className="text-[10px] text-white/35 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  {profile.role}
+          <div className="flex items-stretch gap-1.5">
+            <button
+              type="button"
+              onClick={toggleColorMode}
+              title={colorMode === 'light' ? '切换到深色模式' : '切换到亮色模式'}
+              className="liquid-pill flex items-center justify-center w-9 shrink-0 hover:border-white/20 transition-colors"
+            >
+              {colorMode === 'light' ? <Moon className="w-4 h-4 text-white/60" /> : <Sun className="w-4 h-4 text-white/60" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="flex-1 min-w-0 liquid-pill flex items-center justify-between px-2.5 py-2 hover:border-white/20 transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full liquid-icon-well flex items-center justify-center text-[11px] font-bold text-white/90 shrink-0 overflow-hidden">
+                  {user?.avatar && user.avatar.startsWith('avatars/') ? (
+                    <img src={`/api/auth/avatar/${user.avatar.split('/').pop()}`} alt={profile.name} className="w-full h-full object-cover" />
+                  ) : (
+                    user?.avatar || profile.name.slice(0, 2).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 text-left">
+                  <div className="text-[12px] font-semibold text-white leading-tight truncate">{profile.name}</div>
+                  <div className="text-[10px] text-white/35 flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    {profile.role}
+                  </div>
                 </div>
               </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-white/30 shrink-0" />
-          </button>
+              <ChevronRight className="w-4 h-4 text-white/30 shrink-0" />
+            </button>
+          </div>
         </div>
       </aside>
 

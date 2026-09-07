@@ -4,6 +4,51 @@
 
 ---
 
+## 2026-09-07
+
+### P13：四角色全流程实测 + 6 项缺陷修复 + 全量 E2E 回归
+
+以 PO/PM/Dev/QA 四个角色完整走通「产品线 → 版本 → 项目 → 需求指派 → 开发推进 → QA 提 Bug → 修复闭环」，遍历除设置中心/智能分析外全部功能点，新增 15 用例全量回归（连续两轮 15/15 通过）。详见 `TEST-ISSUES.md` 与 `功能演进计划.md`。
+
+#### 缺陷修复（后端）
+
+- **P0 新建产品线刷新即消失**：GET /api/products 只按「工作区成员关系」推导产品列表，漏掉 `ownedProducts`——新建且尚未关联项目的产品线对负责人不可见，且 UI 无入口补救（死循环）。现列表合并负责人产品线（角色视作 admin），与 requireProductAccess 授权对齐。
+- **P1 任务详情「所属项目」恒为「我的工作区」**：前端渲染旧 demo 字段 `task.project`；GET /api/tasks/:id 补 include workspace 名称，前端优先展示真实项目名。
+
+#### 缺陷修复（前端）
+
+- **P1 刷新后工作区选择丢失**：AppContext 同步 effect 在启动时（/auth/me 未返回）以 `user=null` 先执行 `workspaceStore.clear()`，抹掉持久化选择。现以 prevUserIdRef 区分真实登出与启动未恢复。
+- **P1 时区漂移（3 处）**：datetime-local 回显直接 `ISO.slice(0,16)`（UTC 时刻），保存按本地时区解析——UTC+8 下每次编辑保存时间偏移 8 小时。新增 `lib/datetime.ts#isoToLocalInput()` 统一转换，覆盖日程编辑、任务编辑、新增任务默认截止时间。
+- **P1 看板两处遮挡（1280×720 实测不可点）**：① ≤1280px 单列布局行高塌缩，右侧详情面板（z-index:2）盖住「批量/状态/优先级」工具栏；② `.board-body` 的 `height:100%` 阻止 flex 收缩，甘特图自然高度盖住看板卡片。断点收敛 1279px + 行高按内容撑开；看板 `flex:1 1 0 + min-height:220px`，甘特限高 38% 内部滚动。
+- **P2 文件版本历史误判空态**：`versions.length <= 1` 导致仅 1 个归档版本时显示「当前为首个版本(v2)」并隐藏回滚入口；条件改为 `=== 0` 并修正文案。
+
+#### 测试资产
+
+- **新增 `e2e/full-sweep.spec.ts`（15 用例）**：登录失败提示 + 忘记密码入口、⌘K 命令面板 + N 快捷键、亮色模式持久化、任务编辑/评论/回收站恢复/甘特、日程冲突预警 + ICS、知识库发布-搜索-收藏-编辑-删除、产品页四页签 + 新建版本 + 跨项目改派、角色导航差异（Dev 无产品管理/PO 有）、站内信、项目总览。API 登录注入 token 方式规避认证限流。
+- 遗留问题记录与功能演进计划（工时、组织架构、项目全生命周期、领导驾驶舱等）落盘 `TEST-ISSUES.md` / `功能演进计划.md`。
+
+---
+
+## 2026-09-04
+
+### P12：亮色主题（晨雾液态玻璃）+ e2e 冒烟修复
+
+产品新增完整的亮色主题，与深色主题全局可切换、随账号持久化。1 个数据库迁移，无破坏性 API 变更。
+
+#### 亮色主题
+
+- **变量层整体换肤（零组件改动）**：Tailwind v4 的白色/黑色系工具类（`text-white`、`bg-white/10`、`bg-black/25`、`divide-white/10` 等 980+ 处）全部编译为 `var(--color-white)` / `var(--color-black)` 引用，`html[data-theme="light"]` 下重定义这两个变量即全站翻转语义：`text-white` 变深墨正文、白色透明玻璃变深色发丝线、黑色低透明面板底变浅面。
+- **液态玻璃材质亮色版**：`liquid-glass / liquid-pill / liquid-icon-well / liquid-input / liquid-btn-ghost / frost-card` 全套晨雾白玻璃覆盖；`liquid-shell` 背景换浅色渐变光晕；滚动条、选区、`text-mute/text-soft` 同步适配；`color-scheme: light` 让原生表单控件（日期/滑块）正确渲染。
+- **强调色文字可读性**：`text-emerald-300/-200/-400` 等亮档文字在白底统一压到深档（emerald 走 `var()` 跟随 accent 换色，cyan/purple 各有专属深档映射）；弹窗遮罩（`bg-black/60/70/72`）在亮色下压回半透明深色，开关滑块保持纯白。
+- **持久化**：`UserSettings` 新增 `colorMode`（dark | light，默认 dark），`PUT /settings` 与登录/注册返回均携带；前端写入 `localStorage(slpm.colorMode)` + `index.html` 内联脚本提前恢复，亮色用户刷新不闪黑屏（防 FOUC）。
+- **入口**：侧栏底部新增日/月图标快捷切换（乐观落库）；设置中心 → 外观主题新增「色彩模式」选择器（深色 · 午夜液态玻璃 / 亮色 · 晨雾液态玻璃）。
+
+#### e2e 修复（遗留问题）
+
+- 冒烟测试注册流程 100% 失败（基线即失败，与主题无关）：`PASSWORD = 'e2e1234'` 仅 7 位，被前端 `minLength={8}` 原生约束校验拦截，浏览器直接不派发 submit 事件。修复为 8 位（支持 `E2E_PASSWORD` 环境变量覆盖），3 用例全绿。
+
+---
+
 ## 2026-08-12
 
 ### P9：深度安全加固 + 会话可吊销 + 三态体验全面接入 + 交互诚实化

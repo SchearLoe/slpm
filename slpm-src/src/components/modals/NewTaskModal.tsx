@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isoToLocalInput } from '@/lib/datetime';
 import { Plus, CheckCircle2 } from 'lucide-react';
 import { Priority, TaskItem } from '@/types';
 import { LiquidModal } from '@/components/ui/LiquidModal';
@@ -41,7 +42,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
   // 截止时间：默认 7 天后，转 ISO（datetime-local 输入）
   const defaultDeadline = () => {
     const d = new Date(Date.now() + 7 * 24 * 3600 * 1000);
-    return d.toISOString().slice(0, 16); // yyyy-MM-ddTHH:mm
+    return isoToLocalInput(d.toISOString()); // 本地时间 yyyy-MM-ddTHH:mm
   };
   const [deadlineInput, setDeadlineInput] = useState(defaultDeadline);
 

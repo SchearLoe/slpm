@@ -24,6 +24,7 @@ function sanitizeFileName(name: string): string {
     .slice(0, 200) || 'untitled';
 }
 
+
 const router = Router();
 
 /**
@@ -189,7 +190,8 @@ router.get(
     });
     if (!record) throw new ApiError(404, '文件不存在');
 
-    const absPath = path.join(env.uploadDir, record.storagePath);
+    // 防路径穿越：storagePath 只取文件名部分，目录一律用当前工作区 id（来自鉴权上下文）
+    const absPath = path.join(env.uploadDir, req.workspace!.id, path.basename(record.storagePath));
     if (!fs.existsSync(absPath)) {
       throw new ApiError(404, '文件已被移除');
     }
@@ -213,7 +215,8 @@ router.get(
     });
     if (!record) throw new ApiError(404, '文件不存在');
 
-    const absPath = path.join(env.uploadDir, record.storagePath);
+    // 防路径穿越：storagePath 只取文件名部分，目录一律用当前工作区 id（来自鉴权上下文）
+    const absPath = path.join(env.uploadDir, req.workspace!.id, path.basename(record.storagePath));
     if (!fs.existsSync(absPath)) {
       throw new ApiError(404, '文件已被移除');
     }
@@ -264,7 +267,8 @@ router.delete(
     await prisma.fileRecord.delete({ where: { id: record.id } });
 
     // 删磁盘文件（失败仅记日志，不影响 DB 已删除的事实）
-    const absPath = path.join(env.uploadDir, record.storagePath);
+    // 防路径穿越：storagePath 只取文件名部分，目录一律用当前工作区 id（来自鉴权上下文）
+    const absPath = path.join(env.uploadDir, req.workspace!.id, path.basename(record.storagePath));
     fs.promises.unlink(absPath).catch(() => {});
 
     res.json({ ok: true });

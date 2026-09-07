@@ -19,6 +19,8 @@ import {
   Trash2,
   Cpu,
   Camera,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -94,6 +96,8 @@ export const SettingsCenterPage: React.FC = () => {
     setGlassBlur,
     accentColor,
     setAccentColor,
+    colorMode,
+    setColorMode,
     enableConfetti,
     setEnableConfetti,
     updateSettings,
@@ -248,7 +252,18 @@ export const SettingsCenterPage: React.FC = () => {
     }
   }, []);
 
-  // 保存全部：主题三件套落库（accentColor/glassBlur/enableConfetti），
+  // P12：色彩模式切换 → DOM 立即生效（AppContext useEffect）+ 乐观落库
+  const changeColorMode = async (mode: 'dark' | 'light') => {
+    if (mode === colorMode) return;
+    setColorMode(mode);
+    try {
+      await api.put('/settings', { colorMode: mode });
+    } catch {
+      show('色彩模式保存失败，刷新后将恢复原设置');
+    }
+  };
+
+  // 保存全部：主题三件套落库（accentColor/glassBlur/colorMode/enableConfetti），
   // 本地偏好（fontScale/reduceMotion，后端无字段）仍写 DOM。
   // 注：accentColor/glassBlur 的 DOM 应用已由 AppContext 的 useEffect 自动处理，
   // 用户在切换时即实时生效，这里只负责持久化与本地偏好。
@@ -268,6 +283,7 @@ export const SettingsCenterPage: React.FC = () => {
   const resetAll = () => {
     setAccentColor('emerald');
     setGlassBlur('ultra');
+    setColorMode('dark');
     setEnableConfetti(true);
     setDensity('comfortable');
     setReduceMotion(false);
@@ -343,6 +359,28 @@ export const SettingsCenterPage: React.FC = () => {
             <>
               <GlassCard className="p-5 space-y-5">
                 <SectionTitle icon={Palette} title="液态玻璃主题" />
+                <div className="space-y-2">
+                  <label className="text-[11px] font-semibold text-white/45">色彩模式</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {([
+                      ['dark', '深色 · 午夜液态玻璃', Moon],
+                      ['light', '亮色 · 晨雾液态玻璃', Sun],
+                    ] as const).map(([id, name, Icon]) => (
+                      <button
+                        key={id}
+                        onClick={() => changeColorMode(id)}
+                        className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+                          colorMode === id
+                            ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
+                            : 'bg-black/20 text-white/40 border-white/10 hover:border-white/20'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="space-y-2">
                   <label className="text-[11px] font-semibold text-white/45">主强调色</label>
                   <div className="flex flex-wrap gap-2">

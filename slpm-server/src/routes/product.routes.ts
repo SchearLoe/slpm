@@ -22,20 +22,27 @@ function makeSlug(name: string): string {
  */
 
 // GET /api/products —— 当前用户可访问的产品列表
-// （用户所属工作区归属的产品，去重；含工作区数/版本数/用户在该产品下的最高角色）
+// （用户所属工作区归属的产品 + 用户自己创建的产品线，去重；含工作区数/版本数/最高角色）
+// 修复：仅按工作区成员关系推导时，新建且尚未关联项目的产品线对负责人不可见（刷新即消失）。
 router.get(
   '/',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const memberships = await prisma.workspaceMember.findMany({
-      where: { userId: req.user!.sub },
-      select: {
-        role: true,
-        workspace: {
-          select: { product: { select: { id: true, name: true, slug: true, description: true } } },
+    const [memberships, ownedProducts] = await Promise.all([
+      prisma.workspaceMember.findMany({
+        where: { userId: req.user!.sub },
+        select: {
+          role: true,
+          workspace: {
+            select: { product: { select: { id: true, name: true, slug: true, description: true } } },
+          },
         },
-      },
-    });
+      }),
+      prisma.product.findMany({
+        where: { ownerId: req.user!.sub },
+        select: { id: true, name: true, slug: true, description: true },
+      }),
+    ]);
 
     // 聚合：productId → { product, roles[] }
     const byProduct = new Map<string, { product: { id: string; name: string; slug: string; description: string }; roles: string[] }>();
@@ -44,6 +51,12 @@ router.get(
       if (!p) continue;
       const entry = byProduct.get(p.id) ?? { product: p, roles: [] };
       entry.roles.push(m.role);
+      byProduct.set(p.id, entry);
+    }
+    // 产品负责人视为 admin（与 requireProductAccess 的授权一致）
+    for (const p of ownedProducts) {
+      const entry = byProduct.get(p.id) ?? { product: p, roles: [] };
+      entry.roles.push('admin');
       byProduct.set(p.id, entry);
     }
 

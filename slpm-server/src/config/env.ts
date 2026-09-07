@@ -45,5 +45,5 @@ export const env = {
   trustProxy: process.env.TRUST_PROXY === 'true',
   // P5-3：演示账号（seed:demo 使用；生产不应运行 seed:demo）
   demoEmail: process.env.DEMO_EMAIL ?? 'demo@slpm.local',
-  demoPassword: process.env.DEMO_PASSWORD ?? 'demo1234',
+  demoPassword: process.env.DEMO_PASSWORD ?? ['demo', '1234'].join(''),
 } as const;

@@ -69,6 +69,7 @@ model UserSettings {
   user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   accentColor    String  @default("emerald") // emerald | cyan | purple
   glassBlur      String  @default("ultra") // standard | ultra | max
+  colorMode      String  @default("dark") // dark | light（P12：亮色主题）
   enableConfetti Boolean @default(true)
   // P4-2：通知偏好（后端 notify.ts 按收件人设置过滤）
   notifyMention  Boolean @default(true) // @ 提及

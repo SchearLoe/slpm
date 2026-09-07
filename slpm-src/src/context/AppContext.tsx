@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Product, TaskItem, UserSettings, WorkspaceMembership, WsRole } from '@/types';
 import { useAuth } from './AuthContext';
@@ -7,11 +7,18 @@ import { useProducts } from '@/lib/queries';
 
 type AccentColor = 'emerald' | 'cyan' | 'purple';
 type GlassBlur = 'standard' | 'ultra' | 'max';
+// P12：色彩模式（深色 / 亮色）
+export type ColorMode = 'dark' | 'light';
+
+// 亮色模式写 localStorage + index.html 内联脚本提前读，
+// 避免"亮色用户刷新 → 先闪黑屏再变亮"的 FOUC
+export const COLOR_MODE_KEY = 'slpm.colorMode';
 
 // 与后端 schema.prisma / settings.routes.ts 默认值保持一致
 const DEFAULT_SETTINGS: UserSettings = {
   accentColor: 'emerald',
   glassBlur: 'ultra',
+  colorMode: 'dark',
   enableConfetti: true,
   notifyMention: true,
   notifyAssign: true,
@@ -30,11 +37,17 @@ const BLUR_PX: Record<GlassBlur, string> = {
  * 提取为纯函数，便于在 AppProvider 启动与设置变更时统一调用，
  * 解决"状态恢复但 UI 未变"的问题。
  */
-function applyThemeToDOM(s: { accentColor: AccentColor; glassBlur: GlassBlur }) {
+function applyThemeToDOM(s: { accentColor: AccentColor; glassBlur: GlassBlur; colorMode: ColorMode }) {
   const root = document.documentElement;
   root.dataset.accent = s.accentColor;
   root.dataset.blur = s.glassBlur;
+  root.dataset.theme = s.colorMode;
   root.style.setProperty('--blur-liquid', BLUR_PX[s.glassBlur]);
+  try {
+    localStorage.setItem(COLOR_MODE_KEY, s.colorMode);
+  } catch {
+    /* 隐私模式等场景下不可写，忽略即可（仅影响刷新防闪烁） */
+  }
 }
 
 /**
@@ -73,9 +86,11 @@ interface AppContextType {
   // 主题（持久化到 UserSettings；updateSettings 负责落库）
   accentColor: AccentColor;
   glassBlur: GlassBlur;
+  colorMode: ColorMode;
   enableConfetti: boolean;
   setAccentColor: (color: AccentColor) => void;
   setGlassBlur: (blur: GlassBlur) => void;
+  setColorMode: (mode: ColorMode) => void;
   setEnableConfetti: (val: boolean) => void;
   // 一次性把当前三件套写入后端（设置页"保存全部"调用）
   updateSettings: () => Promise<void>;
@@ -98,6 +113,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // P1-2：工作区真实化 —— 从 user.workspaces 派生
   const workspaces: WorkspaceMembership[] = user?.workspaces ?? [];
+  // 追踪上一个登录用户，用于区分「真实登出」与「启动时 user 尚未恢复」
+  const prevUserIdRef = useRef<string | null>(null);
   // currentWorkspaceId 存 localStorage（供 axios 拦截器读取注入 header）
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string | null>(
     () => workspaceStore.get(),
@@ -151,12 +168,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // 用户登录/恢复会话带来 workspaces 时，确保 localStorage 与实际选中同步
   useEffect(() => {
+    // 仅在「曾有用户 → 变为 null」的真实登出时清空选择；
+    // 启动时 user 初始为 null，若此时清 store 会在 /auth/me 返回前
+    // 抹掉持久化的工作区选择，导致刷新后总是回到第一个工作区。
     if (!user) {
-      // 登出：清 workspace 选择
-      workspaceStore.clear();
-      setCurrentWorkspaceId(null);
+      if (prevUserIdRef.current) {
+        workspaceStore.clear();
+        setCurrentWorkspaceId(null);
+      }
+      prevUserIdRef.current = null;
       return;
     }
+    prevUserIdRef.current = user.id;
     // 若 localStorage 无 workspace 或存的 id 已不在用户工作区列表里，默认选第一个
     const stored = workspaceStore.get();
     const valid = stored && workspaces.some((w) => w.id === stored);
@@ -172,24 +195,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, workspaces.length]);
 
-  // Themes —— 初始值从已登录用户的 settings 读取（登录/恢复会话后即生效）
+  // Themes —— 初始值从已登录用户的 settings 读取（登录/恢复会话后即生效）；
+  // colorMode 额外回退 localStorage（未登录/设置未返回时也能延续上次选择）
   const [accentColor, setAccentColor] = useState<AccentColor>(userSettings.accentColor);
   const [glassBlur, setGlassBlur] = useState<GlassBlur>(userSettings.glassBlur);
+  const [colorMode, setColorMode] = useState<ColorMode>(() => {
+    const stored = (() => {
+      try {
+        return localStorage.getItem(COLOR_MODE_KEY);
+      } catch {
+        return null;
+      }
+    })();
+    return (stored === 'light' || stored === 'dark' ? stored : null) ?? userSettings.colorMode ?? 'dark';
+  });
   const [enableConfetti, setEnableConfetti] = useState<boolean>(userSettings.enableConfetti);
 
   // 当用户切换（登录/登出/恢复会话带来新 settings）时，同步本地 state
   useEffect(() => {
     setAccentColor(userSettings.accentColor);
     setGlassBlur(userSettings.glassBlur);
+    setColorMode(userSettings.colorMode ?? 'dark');
     setEnableConfetti(userSettings.enableConfetti);
     // 仅依赖 user?.settings 的各字段，避免 user 引用变化导致重置本地编辑中的值
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.settings?.accentColor, user?.settings?.glassBlur, user?.settings?.enableConfetti]);
+  }, [user?.settings?.accentColor, user?.settings?.glassBlur, user?.settings?.colorMode, user?.settings?.enableConfetti]);
 
   // 主题变化时实时应用 DOM（含启动初次渲染）——刷新后状态恢复 UI 也跟着变
   useEffect(() => {
-    applyThemeToDOM({ accentColor, glassBlur });
-  }, [accentColor, glassBlur]);
+    applyThemeToDOM({ accentColor, glassBlur, colorMode });
+  }, [accentColor, glassBlur, colorMode]);
 
   // Modals
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
@@ -220,9 +255,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return ws;
   };
 
-  // 把当前三件套落库（设置页保存按钮调用；本地 state 已是最新，这里只负责持久化）
+  // 把当前主题落库（设置页保存按钮调用；本地 state 已是最新，这里只负责持久化）
   const updateSettings = async () => {
-    await api.put('/settings', { accentColor, glassBlur, enableConfetti });
+    await api.put('/settings', { accentColor, glassBlur, colorMode, enableConfetti });
   };
 
   return (
@@ -242,9 +277,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCurrentProduct,
         accentColor,
         glassBlur,
+        colorMode,
         enableConfetti,
         setAccentColor,
         setGlassBlur,
+        setColorMode,
         setEnableConfetti,
         updateSettings,
         isNewTaskOpen,

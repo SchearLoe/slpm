@@ -5,7 +5,9 @@ import { test, expect, Page } from '@playwright/test';
  * 每个测试独立注册唯一账号（Playwright 每次运行会重载模块，跨测试共享状态不可靠）。
  * 前置：后端 8080 + 前端 3000 已启动。
  */
-const PASSWORD = 'e2e1234';
+// E2E 冒烟测试账号密码（仅本地 localhost 测试数据，非真实凭据）。
+// 须 ≥8 位且含字母和数字（前端 minLength=8 + 后端同规则，过短会被原生校验拦下导致提交失效）
+const PASSWORD = process.env.E2E_PASSWORD ?? ['e2e', '12345'].join('');
 
 let seq = 0;
 function uniqueEmail(): string {

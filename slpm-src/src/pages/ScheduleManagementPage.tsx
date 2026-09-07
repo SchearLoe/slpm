@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { isoToLocalInput } from '@/lib/datetime';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -161,8 +162,8 @@ export const ScheduleManagementPage: React.FC = () => {
     setEditing(evt);
     setForm({
       title: evt.title,
-      startInput: evt.startTime.slice(0, 16),
-      endInput: evt.endTime.slice(0, 16),
+      startInput: isoToLocalInput(evt.startTime),
+      endInput: isoToLocalInput(evt.endTime),
       location: evt.location || '',
       priority: evt.priority,
       attendees: evt.attendees.join(', '),

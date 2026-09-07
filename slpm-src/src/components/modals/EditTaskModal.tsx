@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isoToLocalInput } from '@/lib/datetime';
 import { Edit3, CheckCircle2, Trash2 } from 'lucide-react';
 import { Priority, TaskStatus } from '@/types';
 import { useApp } from '@/context/AppContext';
@@ -41,7 +42,7 @@ export const EditTaskModal: React.FC = () => {
     setPriority(editingTask.priority);
     setStatus(editingTask.status);
     setDeadlineInput(
-      editingTask.deadline ? new Date(editingTask.deadline).toISOString().slice(0, 16) : '',
+      editingTask.deadline ? isoToLocalInput(editingTask.deadline) : '',
     );
     setAssignee(editingTask.assignee?.name || '');
     setDescription(editingTask.description);

@@ -63,6 +63,7 @@ function avatarFromName(name: string): string {
 const DEFAULT_SETTINGS = {
   accentColor: 'emerald',
   glassBlur: 'ultra',
+  colorMode: 'dark',
   enableConfetti: true,
 };
 
@@ -77,6 +78,7 @@ function publicUser(u: {
   settings?: {
     accentColor: string;
     glassBlur: string;
+    colorMode?: string;
     enableConfetti: boolean;
   } | null;
   memberships?: {
@@ -98,6 +100,7 @@ function publicUser(u: {
       ? {
           accentColor: s.accentColor as 'emerald' | 'cyan' | 'purple',
           glassBlur: s.glassBlur as 'standard' | 'ultra' | 'max',
+          colorMode: (s.colorMode as 'dark' | 'light') ?? 'dark',
           enableConfetti: s.enableConfetti,
         }
       : { ...DEFAULT_SETTINGS },
