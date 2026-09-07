@@ -5,12 +5,14 @@
 import { io, Socket } from 'socket.io-client';
 
 // P4-2 修复：socket.io 需要后端真实地址。
-//  - 开发（VITE_API_BASE_URL=/api 走 vite proxy，WS 不走 proxy）：直连 http://localhost:8080
+//  - 开发（VITE_API_BASE_URL=/api 走 vite proxy，WS 不走 proxy）：直连「提供页面的主机」:8080
+//    —— 用 location.hostname 而非写死 localhost：本机访问等价，局域网机器
+//       （http://192.168.x.x:3000）打开页面时也能连到部署机的后端；
 //  - 生产：同源部署时用当前窗口 origin
 //  - 特殊部署可用 VITE_WS_URL 覆盖
 const VITE_BASE = import.meta.env.VITE_API_BASE_URL;
 const SOCKET_URL = import.meta.env.VITE_WS_URL
-  ?? (VITE_BASE && VITE_BASE !== '/api' ? VITE_BASE : import.meta.env.DEV ? 'http://localhost:8080' : window.location.origin);
+  ?? (VITE_BASE && VITE_BASE !== '/api' ? VITE_BASE : import.meta.env.DEV ? `http://${window.location.hostname}:8080` : window.location.origin);
 
 let socket: Socket | null = null;
 

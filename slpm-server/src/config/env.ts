@@ -23,6 +23,12 @@ const clientOrigin = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
 if (isProduction && (clientOrigin === '*' || !clientOrigin)) {
   throw new Error('生产环境 CLIENT_ORIGIN 不能为通配 * 或空（credentials:true 需精确 origin）');
 }
+// 局域网访问：CLIENT_ORIGIN 支持逗号分隔多来源（本机 + 局域网地址），
+// 如 CLIENT_ORIGIN="http://localhost:3000,http://192.168.1.10:3000"
+const clientOrigins = clientOrigin
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 export const env = {
   databaseUrl: required('DATABASE_URL'),
@@ -32,6 +38,7 @@ export const env = {
   nodeEnv,
   isProduction,
   clientOrigin,
+  clientOrigins,
   // P1-3：文件上传本地存储根目录（按工作区分子目录 uploads/<workspaceId>/）
   uploadDir: process.env.UPLOAD_DIR ?? 'uploads',
   // P1-4：AI API Key 加密密钥（强 required，无 fallback）

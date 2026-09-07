@@ -82,6 +82,10 @@ npm run dev                   # → http://localhost:3000
 
 浏览器打开 `http://localhost:3000` → 注册 → 自动登录 → 开始使用。
 
+#### 局域网访问（团队演示）
+
+前后端开发服务均监听 `0.0.0.0`。启动后按提示放行 Windows 防火墙（或手动放行 Node.js 3000/8080 端口），局域网同事即可通过 `http://<你的IP>:3000` 访问（后端启动日志会打印局域网地址）。页面用局域网 IP 打开时，WebSocket 自动连到同一主机的 8080，无需额外配置；跨主机直连后端受 CORS 白名单约束——开发模式放行私网 IP 来源，生产环境严格限定 `CLIENT_ORIGIN`（支持逗号分隔多来源）。
+
 > **超级管理员自动初始化**：后端启动时若不存在 system_admin 会自动创建（默认 `admin@slpm.local` + 随机密码打印在控制台；可在 `.env` 预设 `INITIAL_ADMIN_EMAIL/INITIAL_ADMIN_PASSWORD`）。
 >
 > **首个注册用户**自动成为系统管理员，并自动获得「演示项目」教程数据（四阶段示例任务/里程碑/日程/知识库文章/欢迎通知）。存量库补演示数据：`cd slpm-server && npm run seed:demo`。

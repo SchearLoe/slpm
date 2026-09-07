@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'node:http';
+import os from 'node:os';
 import { Server as SocketServer } from 'socket.io';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -27,6 +28,39 @@ import { apiLimiter } from './middleware/rateLimit.js';
 
 const app = express();
 
+// 局域网访问支持：判定来源是否放行。
+//  - 生产：仅 CLIENT_ORIGIN 列表（逗号分隔，严格精确匹配）；
+//  - 开发：额外放行 localhost 与私网 IP 来源（如 http://192.168.x.x:3000），
+//    便于团队局域网演示。REST 走 vite 同源代理本不受 CORS 约束，
+//    此处主要服务浏览器直连后端的 WebSocket 握手。
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true; // curl / 同源 / 服务间调用无 Origin
+  if (env.clientOrigins.includes(origin)) return true;
+  if (env.nodeEnv !== 'production') {
+    try {
+      const { hostname } = new URL(origin);
+      if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '::1' || hostname === '[::1]') {
+        return true;
+      }
+      const m = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+      if (m) {
+        const [a, b] = [Number(m[1]), Number(m[2])];
+        const isPrivate =
+          a === 10 ||
+          a === 127 ||
+          a === 0 ||
+          (a === 172 && b >= 16 && b <= 31) ||
+          (a === 192 && b === 168) ||
+          (a === 169 && b === 254);
+        if (isPrivate) return true;
+      }
+    } catch {
+      return false; // 非法 origin 一律拒绝
+    }
+  }
+  return false;
+}
+
 // P7 安全修复：trust proxy 配置（部署在 nginx/CDN/负载均衡后必须开启，
 // 否则 req.ip 永远是反代 IP，导致 express-rate-limit 全站共享配额失效、审计 IP 失真）
 if (env.trustProxy) {
@@ -39,7 +73,7 @@ fs.mkdirSync(env.uploadDir, { recursive: true });
 // ---- 中间件 ----
 app.use(
   cors({
-    origin: env.clientOrigin,
+    origin: (origin, cb) => cb(null, isAllowedOrigin(origin)),
     credentials: true,
   }),
 );
@@ -98,7 +132,7 @@ app.use(errorHandler);
 // P1-6：Socket.IO 实时推送（需 http.Server，不能直接用 app.listen）
 const server = http.createServer(app);
 const io = new SocketServer(server, {
-  cors: { origin: env.clientOrigin, credentials: true },
+  cors: { origin: (origin, cb) => cb(null, isAllowedOrigin(origin)), credentials: true },
 });
 setupSocket(io);
 
@@ -116,6 +150,14 @@ async function bootstrap() {
   }
   server.listen(env.port, () => {
     console.log(`🟢 slpm-server 运行中: http://localhost:${env.port}`);
+    // 局域网访问提示：枚举非内部 IPv4 网卡地址
+    const lanAddrs = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((i): i is os.NetworkInterfaceInfo => !!i && i.family === 'IPv4' && !i.internal)
+      .map((i) => `http://${i.address}:${env.port}`);
+    if (lanAddrs.length > 0) {
+      console.log(`   局域网: ${lanAddrs.join('  ')}`);
+    }
     console.log(`   环境: ${env.nodeEnv} · 前端: ${env.clientOrigin} · WebSocket ✓ · Helmet ✓`);
   });
 }
