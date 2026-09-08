@@ -104,7 +104,7 @@ export async function notifyAssignment(
 
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    select: { title: true },
+    select: { title: true, number: true },
   });
 
   if (!SELF_FILTER(actorId, newAssignee)) return;
@@ -113,6 +113,9 @@ export async function notifyAssignment(
   const enabled = await filterBySetting([newAssignee], 'notifyAssign');
   if (enabled.length === 0) return;
 
+  // R1.3：通知里统一展示业务编号 T-xxxx（可读标识，替代 cuid）
+  const taskLabel = task?.number ? `[T-${task.number}] ${task.title}` : task?.title ?? '';
+
   await prisma.notification
     .create({
       data: {
@@ -120,14 +123,14 @@ export async function notifyAssignment(
         workspaceId,
         type: 'assign',
         title: `${actor?.name ?? '有人'} 把任务指派给了你`,
-        body: task?.title ?? '',
+        body: taskLabel,
         taskId,
       },
     })
     .catch((e) => console.error('[notifyAssignment] 写通知失败:', e));
 
   // P1-6：WS 实时推送
-  emitToUser(newAssignee, 'notification', { type: 'assign', taskId, title: task?.title ?? '' });
+  emitToUser(newAssignee, 'notification', { type: 'assign', taskId, title: taskLabel });
 }
 
 /**

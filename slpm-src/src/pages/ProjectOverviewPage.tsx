@@ -92,30 +92,41 @@ export const ProjectOverviewPage: React.FC = () => {
     }
   };
 
-  // P4-2：进度燃尽（按截止日期排序，剩余任务累计曲线 vs 理想直线）
+  // P4-2/R1.1：进度燃尽 —— 支持两种口径：按任务数 / 按预估工时（横轴均为截止日序）
+  const [burndownMetric, setBurndownMetric] = useState<'count' | 'hours'>('count');
   const burndown = useMemo(() => {
     const withDeadline = tasks
       .filter((t) => t.deadline)
       .sort((a, b) => new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime());
     const total = withDeadline.length;
     if (total === 0) return null;
+    const totalHours = withDeadline.reduce((s, t) => s + (t.estimatedHours ?? 0), 0);
+    if (burndownMetric === 'hours' && totalHours <= 0) {
+      return { unsupported: true as const, total, completed: 0, totalHours: 0, points: [], lastDeadline: withDeadline[withDeadline.length - 1].deadline! };
+    }
+    const denom = burndownMetric === 'hours' ? totalHours : total;
     const W = 100;
     const H = 44;
-    let completedSoFar = 0;
+    let remainingSum = 0; // 已完成部分（个数或工时）
     const points = withDeadline.map((t, i) => {
-      if (t.status === '已完成') completedSoFar += 1;
+      const doneUnit = burndownMetric === 'hours' ? (t.estimatedHours ?? 0) : 1;
+      if (t.status === '已完成') remainingSum += doneUnit;
       const x = total > 1 ? (i / (total - 1)) * W : W;
-      const remaining = total - completedSoFar;
-      const y = H - (remaining / total) * H;
+      const remaining = denom - remainingSum;
+      const y = H - (remaining / denom) * H;
       return { x, y, done: t.status === '已完成' };
     });
     return {
+      unsupported: false as const,
       total,
-      completed: completedSoFar,
+      completed: burndownMetric === 'hours'
+        ? withDeadline.filter((t) => t.status === '已完成').length
+        : remainingSum,
+      totalHours,
       points,
       lastDeadline: withDeadline[withDeadline.length - 1].deadline!,
     };
-  }, [tasks]);
+  }, [tasks, burndownMetric]);
 
   // 模块进度 = 各阶段完成率（真实数据驱动，保留全部四阶段）
   const modules = useMemo(
@@ -393,16 +404,37 @@ export const ProjectOverviewPage: React.FC = () => {
             </div>
           </GlassCard>
 
-          {/* P4-2：进度燃尽图（按截止日期排序的剩余任务曲线 vs 理想直线） */}
+          {/* P4-2/R1.1：进度燃尽图（口径可切换：任务数 / 预估工时） */}
           <GlassCard className="p-5 space-y-3 lg:col-span-2">
-            <h3 className="text-[13px] font-bold text-white flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-emerald-300" />
-              进度燃尽
-              <span className="text-[10px] font-normal text-white/35">
-                {burndown ? `${burndown.total} 个有截止日期的任务 · 已完成 ${burndown.completed}` : '无截止日期任务'}
-              </span>
-            </h3>
-            {burndown ? (
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-[13px] font-bold text-white flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-300" />
+                进度燃尽
+                <span className="text-[10px] font-normal text-white/35">
+                  {burndown
+                    ? burndown.unsupported
+                      ? '任务未填预估工时'
+                      : burndownMetric === 'hours'
+                        ? `按预估工时 · 共 ${burndown.totalHours}h`
+                        : `${burndown.total} 个有截止日期的任务 · 已完成 ${burndown.completed}`
+                    : '无截止日期任务'}
+                </span>
+              </h3>
+              <div className="flex items-center gap-0.5 liquid-pill p-1">
+                {(['count', 'hours'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setBurndownMetric(m)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold transition-colors ${
+                      burndownMetric === m ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'
+                    }`}
+                  >
+                    {m === 'count' ? '按任务数' : '按工时'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {burndown && !burndown.unsupported ? (
               <div className="space-y-2">
                 {/* P8 修复：去掉 preserveAspectRatio="none"（会把圆点横向拉伸成椭圆），
                     改用默认 meet 保持比例；线条占满宽度，圆点保持正圆 */}
@@ -435,6 +467,10 @@ export const ProjectOverviewPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+            ) : burndown?.unsupported ? (
+              <p className="text-[12px] text-white/35 py-3">
+                「按工时」口径需要任务填写预估工时——先在任务编辑里补填，或切换回「按任务数」
+              </p>
             ) : (
               <p className="text-[12px] text-white/35 py-3">为任务设置截止日期后，将在此显示燃尽曲线</p>
             )}

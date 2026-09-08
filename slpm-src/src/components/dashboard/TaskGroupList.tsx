@@ -59,8 +59,6 @@ export const TaskGroupList: React.FC = () => {
   // P6-D：批量选择
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // P8：批量删除二次确认（替代原生 confirm）
-  const [pendingBatchDelete, setPendingBatchDelete] = useState(false);
   // P10：回收站彻底删除二次确认
   const [pendingPurgeId, setPendingPurgeId] = useState<string | null>(null);
   // P8：操作后高亮反馈 —— 刚移动/新建的任务闪一下 emerald 边框，帮用户在长列表里快速定位
@@ -125,30 +123,14 @@ export const TaskGroupList: React.FC = () => {
       setAssignee: '指派',
       setPhase: '移动阶段',
       delete: '删除',
+      archive: '移入回收站',
     };
-    // P8：批量删除改用 ConfirmDialog（替代原生 confirm）
-    if (action === 'delete') {
-      setPendingBatchDelete(true);
-      return;
-    }
     try {
       const r = await batchTasks.mutateAsync({ ids, action, ...payload });
       show(`已${label[action]} ${r.affected} 个任务`);
       exitSelectMode();
     } catch (err) {
       show(apiError(err, '批量操作失败'));
-    }
-  };
-  // P8：批量删除确认后执行
-  const confirmBatchDelete = async () => {
-    const ids = [...selectedIds];
-    if (ids.length === 0) return;
-    try {
-      const r = await batchTasks.mutateAsync({ ids, action: 'delete' });
-      show(`已删除 ${r.affected} 个任务`);
-      exitSelectMode();
-    } catch (err) {
-      show(apiError(err, '批量删除失败'));
     }
   };
 
@@ -163,16 +145,7 @@ export const TaskGroupList: React.FC = () => {
   return (
     <div className="w-full h-full min-h-0 flex flex-col gap-2.5 select-none">
       {ToastEl}
-      {/* P8：批量删除二次确认 */}
-      <ConfirmDialog
-        open={pendingBatchDelete}
-        onClose={() => setPendingBatchDelete(false)}
-        onConfirm={confirmBatchDelete}
-        variant="danger"
-        title={`批量删除 ${selectedIds.size} 个任务？`}
-        description="被删除的任务及其评论、活动记录将一并清除，该操作不可恢复。"
-        confirmText="确认删除"
-      />
+      {/* R1.2：批量「删除」默认改为「移入回收站」（可恢复、全员可用），硬删除仍走回收站内的彻底删除 */}
       {/* P10：回收站彻底删除二次确认 */}
       <ConfirmDialog
         open={!!pendingPurgeId}
@@ -290,7 +263,7 @@ export const TaskGroupList: React.FC = () => {
                 <BatchBtn label="高优" onClick={() => runBatch('setPriority', { priority: '高' })} />
                 {/* P9-UX3：批量指派给我（原 setAssignee 已接入但 UI 缺失，现在补上） */}
                 <BatchBtn label="指派给我" onClick={() => runBatch('setAssignee', { assigneeId: user?.id })} />
-                <BatchBtn label="删除" danger onClick={() => runBatch('delete')} />
+                <BatchBtn label="回收站" onClick={() => runBatch('archive')} />
                 <button onClick={exitSelectMode} className="liquid-btn-ghost w-7 h-7 rounded-md flex items-center justify-center text-white/50 hover:text-white">
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -500,7 +473,8 @@ export const TaskGroupList: React.FC = () => {
                             )}
                             <div className="min-w-0 flex flex-col gap-0.5 flex-1">
                               <div className="flex items-center gap-2">
-                                <span className="font-mono text-[10px] text-white/30 shrink-0">{task.id}</span>
+                                {/* R1.3：业务编号替代 cuid，可读可引用 */}
+                                <span className="font-mono text-[10px] text-white/30 shrink-0">T-{task.number ?? '?'}</span>
                                 <span className={clsx('text-[12px] truncate', selected ? 'text-white font-semibold' : 'text-white/70')}>
                                   {task.title}
                                 </span>

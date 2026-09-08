@@ -1,6 +1,7 @@
 export type NavTab =
   | 'tasks'
   | 'overview'
+  | 'timelogs' // R1.1：工时统计
   | 'files'
   | 'schedule'
   | 'collaboration'
@@ -94,6 +95,12 @@ export interface TaskItem {
   productVersion?: { id: string; name: string; status: string } | null;
   // P4-2：预估工时（小时）
   estimatedHours?: number | null;
+  // P7-A：实际登记工时合计（TimeLog 自动汇总）
+  spentHours?: number;
+  // R1.3：工作区内自增业务编号（展示 T-{number}）
+  number?: number;
+  // R1.1：工时锁（完成后锁定，PM/Admin 可解锁补录）
+  timeLocked?: boolean;
   project?: string; // 旧 demo 字段，后端暂不持久化
   workspace?: { id: string; name: string } | null; // P6-E1 单任务详情返回
   deadline: string; // 后端 ISO
@@ -255,6 +262,59 @@ export interface AiUsageSummary {
   completionTokens: number;
   count: number;
   byDay: { date: string; tokens: number }[];
+}
+
+// ============ 工时记录（R1.1） ============
+
+export interface TimeLog {
+  id: string;
+  taskId: string;
+  workspaceId: string;
+  userId: string;
+  date: string; // "YYYY-MM-DD" 本地日历日
+  hours: number;
+  note: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+  user: { id: string; name: string; avatar: string | null };
+  approver?: { id: string; name: string } | null;
+  task?: { id: string; number: number | null; title: string; phase: string; status: string; estimatedHours: number | null };
+}
+
+// 任务编号展示格式（R1.3）
+export const taskNumber = (t: { number?: number | null }): string => `T-${t.number ?? '?'}`;
+
+// 月度工时汇总（GET /api/timelogs/summary）
+export interface TimeLogSummary {
+  month: string;
+  week: { start: string; end: string };
+  totals: { hours: number; approvedHours: number; logCount: number; memberCount: number };
+  members: {
+    userId: string;
+    name: string;
+    avatar: string | null;
+    role: string;
+    hours: number;
+    approvedHours: number;
+    pendingHours: number;
+    logCount: number;
+  }[];
+  byTask: {
+    taskId: string;
+    number: number | null;
+    title: string;
+    phase: string;
+    status: string;
+    hours: number;
+    estimatedHours: number | null;
+  }[];
+  mine: {
+    monthHours: number;
+    weekHours: number;
+    byDay: { date: string; hours: number }[];
+    byTask: { taskId: string; number: number | null; title: string; hours: number }[];
+  };
 }
 
 // ============ 标签库（P6-A） ============

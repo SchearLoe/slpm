@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   Layers, CheckSquare, LayoutDashboard, FileText, Calendar, Users, BarChart3,
-  BookOpen, Settings, Plus, Command as CommandIcon, Bell,
+  BookOpen, Settings, Plus, Command as CommandIcon, Bell, Timer,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -16,6 +16,7 @@ import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage';
 import { SettingsCenterPage } from '@/pages/SettingsCenterPage';
 import { ProductManagementPage } from '@/pages/ProductManagementPage';
 import { TaskDetailPage } from '@/pages/TaskDetailPage';
+import { TimeLogsPage } from '@/pages/TimeLogsPage';
 import { NewTaskModal } from '@/components/modals/NewTaskModal';
 import { EditTaskModal } from '@/components/modals/EditTaskModal';
 import { CommandPalette, CommandItem } from '@/components/ui/CommandPalette';
@@ -30,6 +31,7 @@ const TAB_ORDER: NavTab[] = [
   'product',
   'tasks',
   'overview',
+  'timelogs',
   'files',
   'schedule',
   'collaboration',
@@ -42,6 +44,7 @@ const PATH_TO_TAB: Record<string, NavTab> = {
   '/product': 'product',
   '/tasks': 'tasks',
   '/overview': 'overview',
+  '/timelogs': 'timelogs',
   '/files': 'files',
   '/schedule': 'schedule',
   '/collaboration': 'collaboration',
@@ -83,6 +86,7 @@ function MainLayout() {
     const nav: CommandItem[] = [
       { id: 'nav-product', title: '产品管理', subtitle: '产品线 · 跨项目视图', icon: <Layers className="w-4 h-4" />, section: '导航', keywords: 'product 产品 线路', action: () => navigate('/product') },
       { id: 'nav-tasks', title: '任务管理', subtitle: '看板 · 筛选 · 批量', icon: <CheckSquare className="w-4 h-4" />, section: '导航', keywords: 'task 任务 看板', action: () => navigate('/tasks') },
+      { id: 'nav-timelogs', title: '工时统计', subtitle: '登记 · 确认 · 导出', icon: <Timer className="w-4 h-4" />, section: '导航', keywords: 'timelog 工时 报工 统计', action: () => navigate('/timelogs') },
       { id: 'nav-overview', title: '项目总览', subtitle: '里程碑 · 健康度', icon: <LayoutDashboard className="w-4 h-4" />, section: '导航', keywords: 'overview 总览 dashboard', action: () => navigate('/overview') },
       { id: 'nav-schedule', title: '日程管理', subtitle: '日历 · 会议 · 冲突预警', icon: <Calendar className="w-4 h-4" />, section: '导航', keywords: 'schedule 日程 calendar 日历', action: () => navigate('/schedule') },
       { id: 'nav-files', title: '文件归档', subtitle: '上传 · 预览 · 版本', icon: <FileText className="w-4 h-4" />, section: '导航', keywords: 'file 文档 files upload', action: () => navigate('/files') },
@@ -139,6 +143,8 @@ function MainLayout() {
         return { title: '任务管理', subtitle: '高效规划 · 智能协同 · 结果驱动' };
       case 'overview':
         return { title: '项目总览', subtitle: '全景里程碑 · 研发健康度与进度跟进' };
+      case 'timelogs':
+        return { title: '工时统计', subtitle: '登记 · 月度确认 · 预估偏差 · 导出' };
       case 'files':
         return { title: '文件归档', subtitle: '归档沉淀 · 多维搜索与历史版本可溯' };
       case 'schedule':
@@ -180,6 +186,7 @@ function MainLayout() {
                 <Route path="/tasks" element={<TaskManagementPage />} />
                 <Route path="/tasks/:id" element={<TaskDetailPage />} />
                 <Route path="/overview" element={<ProjectOverviewPage />} />
+                <Route path="/timelogs" element={<TimeLogsPage />} />
                 <Route path="/files" element={<FileDocumentsPage />} />
                 <Route path="/schedule" element={<ScheduleManagementPage />} />
                 <Route path="/collaboration" element={<TeamCollaborationPage />} />

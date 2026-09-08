@@ -20,6 +20,7 @@ import {
   Camera,
   Sun,
   Moon,
+  Timer,
 } from 'lucide-react';
 import { NavTab } from '@/types';
 import { clsx } from 'clsx';
@@ -39,6 +40,8 @@ interface SidebarProps {
 const navItems: { id: NavTab; label: string; icon: React.ElementType; badge?: string }[] = [
   { id: 'tasks', label: '任务管理', icon: Target },
   { id: 'overview', label: '项目总览', icon: BarChart3 },
+  // R1.1：工时统计（登记/确认/导出闭环）
+  { id: 'timelogs', label: '工时统计', icon: Timer },
   { id: 'files', label: '文件归档', icon: FileText },
   { id: 'schedule', label: '日程管理', icon: Calendar },
   { id: 'collaboration', label: '团队协作', icon: Users },

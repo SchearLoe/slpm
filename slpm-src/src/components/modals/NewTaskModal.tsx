@@ -7,7 +7,7 @@ import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { TagPicker } from '@/components/modals/TagPicker';
 import { TagManageModal } from '@/components/modals/TagManageModal';
 import { motion } from 'framer-motion';
-import { useCreateTask, useProductVersions } from '@/lib/queries';
+import { useCreateTask, useProductVersions, useWorkspaceMembers } from '@/lib/queries';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { apiError } from '@/lib/api';
@@ -38,6 +38,9 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
   const [versionId, setVersionId] = useState('');
   const [estimatedHours, setEstimatedHours] = useState('');
   const [error, setError] = useState('');
+  // R1.2：负责人选择器（默认自己）
+  const membersQ = useWorkspaceMembers(currentWorkspace?.id);
+  const [assigneeId, setAssigneeId] = useState('');
 
   // 截止时间：默认 7 天后，转 ISO（datetime-local 输入）
   const defaultDeadline = () => {
@@ -59,6 +62,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
       description: description || '暂无详细描述信息。',
       tags,
     };
+    // R1.2：负责人（空 = 默认指派给自己）
+    if (assigneeId) payload.assigneeId = assigneeId;
     // 截止时间转 ISO；后端期望 datetime 字符串
     if (deadlineInput) {
       payload.deadline = new Date(deadlineInput).toISOString();
@@ -83,6 +88,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
       setTags([]);
       setVersionId('');
       setEstimatedHours('');
+      setAssigneeId('');
       onCreated?.(task);
       onClose();
     } catch (err) {
@@ -152,14 +158,20 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
           </div>
         </div>
 
+        {/* R1.2：负责人选择器（成员列表，默认自己；后端会通知被指派人） */}
         <div>
           <label className="block text-[11px] text-white/40 mb-1.5">负责人</label>
-          <div className="liquid-input px-3.5 py-2.5 rounded-xl text-[12px] text-white/70 flex items-center gap-2">
-            <span className="w-5 h-5 rounded-full liquid-icon-well text-[9px] font-bold flex items-center justify-center">
-              {user?.avatar || 'U'}
-            </span>
-            {user?.name || '当前用户'}（默认指派给自己）
-          </div>
+          <LiquidSelect
+            value={assigneeId}
+            onChange={setAssigneeId}
+            placeholder={user?.name ? `${user.name}（默认指派给自己）` : '默认指派给自己'}
+            options={[
+              { value: '', label: `${user?.name ?? '我'}（我自己）` },
+              ...(membersQ.data ?? [])
+                .filter((m) => m.userId !== user?.id)
+                .map((m) => ({ value: m.userId, label: m.name })),
+            ]}
+          />
         </div>
 
         {/* P3：产品版本（当前工作区归属产品线且有版本时显示） */}

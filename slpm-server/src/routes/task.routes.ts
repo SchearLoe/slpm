@@ -38,6 +38,11 @@ function canDestroyTask(ownerId: string, wsRole: string, userId: string): boolea
   return ownerId === userId || wsRole === 'admin' || wsRole === 'pm';
 }
 
+// R1.3：任务业务编号展示格式（工作区前缀暂无，统一 T-xxxx）
+export function taskNumberLabel(n: number | null | undefined): string {
+  return `T-${n ?? 0}`;
+}
+
 // P1-1：任务变更字段的中文标签，用于活动流 detail 文案
 const FIELD_LABELS: Record<string, string> = {
   title: '标题',
@@ -67,6 +72,8 @@ const listQuerySchema = z.object({
   tag: z.string().max(30).optional(),
   // P6-D：批量操作前的列表 id 过滤（取指定 id 集合，用于批量预览）
   ids: z.string().optional(),
+  // R1.3：按业务编号精确定位（评论/站内信里引用 T-1024 时可直达）
+  number: z.coerce.number().int().min(1).optional(),
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(100).optional().default(100),
 });
@@ -98,6 +105,8 @@ router.get(
       const idArr = parsed.data.ids.split(',').map((s) => s.trim()).filter(Boolean);
       if (idArr.length > 0) where.id = { in: idArr };
     }
+    // R1.3：按业务编号筛选
+    if (parsed.data.number) where.number = parsed.data.number;
 
     // P1-6：可选加载依赖关系
     const withDeps = req.query.withDeps === 'true';
@@ -185,25 +194,35 @@ router.post(
     const assigneeId = d.assigneeId ?? req.user!.sub;
     await assertAssigneeInWorkspace(assigneeId, req.workspace!.id, req.user!.sub);
 
-    const task = await prisma.task.create({
-      data: {
-        title: d.title,
-        description: d.description,
-        phase: d.phase,
-        priority: STD_PRIORITY_MAP[d.priority] ?? '中',
-        status: d.status,
-        deadline: d.deadline ? new Date(d.deadline) : null,
-        startDate: d.startDate ? new Date(d.startDate) : null,
-        milestone: d.milestone,
-        parentId: d.parentId ?? null,
-        tags: d.tags,
-        assigneeId: d.assigneeId ?? req.user!.sub, // 默认指派给自己
-        ownerId: req.user!.sub, // 创建者（保留，用于活动流 actor 等）
-        workspaceId: req.workspace!.id, // P1-2：归属当前工作区
-        productVersionId: d.productVersionId ?? null, // P3：归属产品版本（可选）
-        estimatedHours: d.estimatedHours ?? null, // P4-2：预估工时（可选）
-      },
-      include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
+    // R1.3：发号与建任务同事务 —— 工作区发号器 +1，任务取该值为业务编号，
+    // 并发创建也不会拿到重复号（UPDATE 行锁串行化）。
+    const task = await prisma.$transaction(async (tx) => {
+      const ws = await tx.workspace.update({
+        where: { id: req.workspace!.id },
+        data: { taskSeq: { increment: 1 } },
+        select: { taskSeq: true },
+      });
+      return tx.task.create({
+        data: {
+          title: d.title,
+          description: d.description,
+          phase: d.phase,
+          priority: STD_PRIORITY_MAP[d.priority] ?? '中',
+          status: d.status,
+          deadline: d.deadline ? new Date(d.deadline) : null,
+          startDate: d.startDate ? new Date(d.startDate) : null,
+          milestone: d.milestone,
+          parentId: d.parentId ?? null,
+          tags: d.tags,
+          assigneeId: d.assigneeId ?? req.user!.sub, // 默认指派给自己
+          ownerId: req.user!.sub, // 创建者（保留，用于活动流 actor 等）
+          workspaceId: req.workspace!.id, // P1-2：归属当前工作区
+          productVersionId: d.productVersionId ?? null, // P3：归属产品版本（可选）
+          estimatedHours: d.estimatedHours ?? null, // P4-2：预估工时（可选）
+          number: ws.taskSeq, // R1.3：业务编号
+        },
+        include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
+      });
     });
 
     // P1-6：写入阻塞依赖（P9：上面已校验全部属于当前工作区，错误不再静默吞掉）
@@ -269,6 +288,8 @@ router.patch(
     if (d.productVersionId !== undefined) data.productVersionId = d.productVersionId;
     // P4-2：预估工时（可空）
     if (d.estimatedHours !== undefined) data.estimatedHours = d.estimatedHours;
+    // R1.1：工时锁随状态联动 —— 完成即锁定补录入口，重开自动解锁
+    if (d.status === '已完成') data.timeLocked = true;
 
     // P1-1：读旧值用于活动流变更文案（仅当有字段变化时）
     const changedKeys = Object.keys(data);
@@ -279,6 +300,11 @@ router.patch(
         where: { id: req.params.id, workspaceId: req.workspace!.id },
         select: { title: true, description: true, phase: true, priority: true, status: true, deadline: true, tags: true, assigneeId: true },
       });
+    }
+
+    // R1.1：从「已完成」改回其它状态 → 自动解锁工时（重开任务即可补录）
+    if (d.status !== undefined && d.status !== '已完成' && before && before.status === '已完成') {
+      data.timeLocked = false;
     }
 
     const task = await prisma.task.update({
@@ -335,12 +361,44 @@ router.patch(
   asyncHandler(async (req, res) => {
     const task = await prisma.task.update({
       where: { id: req.params.id, workspaceId: req.workspace!.id },
-      data: { status: '已完成' },
+      data: { status: '已完成', timeLocked: true }, // R1.1：完成即锁工时，防事后篡改
       include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
     });
     // P1-1：写「完成任务」活动
     await prisma.taskActivity
       .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '完成任务' } })
+      .catch(() => {});
+    res.json({ task });
+  }),
+);
+
+// ---- PATCH /api/tasks/:id/time-lock —— R1.1 工时锁解锁/重锁（PM/Admin）----
+// 已完成任务默认锁定工时；PM/Admin 解锁后成员可补录，补录完可重新上锁。
+router.patch(
+  '/:id/time-lock',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    if (req.workspace!.role !== 'admin' && req.workspace!.role !== 'pm') {
+      throw new ApiError(403, '仅管理员或项目经理可解锁工时');
+    }
+    const parsed = z.object({ locked: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) throw new ApiError(400, '参数校验失败');
+
+    const task = await prisma.task.update({
+      where: { id: req.params.id, workspaceId: req.workspace!.id },
+      data: { timeLocked: parsed.data.locked },
+      include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
+    });
+    await prisma.taskActivity
+      .create({
+        data: {
+          taskId: task.id,
+          actorId: req.user!.sub,
+          action: '更新字段',
+          detail: parsed.data.locked ? '工时已锁定' : '工时已解锁（允许补录）',
+        },
+      })
       .catch(() => {});
     res.json({ task });
   }),
@@ -404,7 +462,8 @@ router.delete(
 // ---- POST /api/tasks/batch —— P6-D 批量操作（改状态/优先级/指派/删除）----
 const batchSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, '至少选择一个任务').max(200, '一次最多操作 200 个'),
-  action: z.enum(['setStatus', 'setPriority', 'setAssignee', 'setPhase', 'delete']),
+  // R1.2：新增 archive（软删除入回收站，全员可用）——批量高危硬删除仍限 admin/pm
+  action: z.enum(['setStatus', 'setPriority', 'setAssignee', 'setPhase', 'delete', 'archive']),
   // 各动作的载荷（仅对应 action 必填）
   status: z.enum(['进行中', '已完成', '待处理', '已延期']).optional(),
   priority: z.string().optional(),
@@ -425,6 +484,17 @@ router.post(
 
     // 仅作用于当前工作区内的任务（防越权）
     const where = { id: { in: ids }, workspaceId: wsId };
+
+    if (d.action === 'archive') {
+      // R1.2：批量「移入回收站」（软删除，可恢复）—— 归档是可逆操作，全员可用
+      const r = await prisma.task.updateMany({ where, data: { archived: true } });
+      writeAudit(
+        { actorId: req.user!.sub, action: 'batch_op', target: `批量移入回收站 ${r.count} 个任务`, workspaceId: wsId, metadata: { action: 'archive', count: r.count } },
+        req,
+      ).catch(() => {});
+      res.json({ ok: true, affected: r.count });
+      return;
+    }
 
     if (d.action === 'delete') {
       // P9 安全（M1）：批量删除属高危操作，仅 admin/pm 可执行（防普通成员一键清空 200 条）

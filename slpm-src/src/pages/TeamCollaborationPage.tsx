@@ -10,6 +10,7 @@ import { SkeletonCards } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/components/ui/Toast';
 import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
 import { springSoft } from '@/lib/motion';
 import { useTasks, useWorkspaceMembers, useWorkspaceOnline, useInviteMember, useRemoveMember, useUpdateMemberRole, useSendMessage } from '@/lib/queries';
 import { onPresence, onPresenceInit } from '@/lib/socket';
@@ -21,6 +22,7 @@ export const TeamCollaborationPage: React.FC = () => {
   const { show, ToastEl } = useToast();
   // P1-2：按当前工作区角色禁用邀请/移除按钮（仅 admin 可邀请、可改角色）
   const { currentRole, currentWorkspace } = useApp();
+  const { user } = useAuth();
   const canManage = currentRole === 'admin';
   const wsId = currentWorkspace?.id;
 
@@ -228,8 +230,9 @@ export const TeamCollaborationPage: React.FC = () => {
                       setMsgOpen(member);
                       setMsgText('');
                     }}
-                    className="liquid-btn-ghost w-9 h-9 rounded-xl flex items-center justify-center text-white/60 hover:text-white"
-                    title="发消息"
+                    disabled={member.userId === user?.id} // R1.2：给自己「发消息」无意义，禁用
+                    className="liquid-btn-ghost w-9 h-9 rounded-xl flex items-center justify-center text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-white/60"
+                    title={member.userId === user?.id ? '这是你自己' : '发消息'}
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                   </button>

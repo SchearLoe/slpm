@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog } from '@/types';
+import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary } from '@/types';
 
 // ============ 任务 ============
 
@@ -111,6 +111,17 @@ export function useArchivedTasks() {
     queryKey: ['archived-tasks'],
     queryFn: async () => {
       const res = await api.get<{ tasks: TaskItem[] }>('/tasks?archived=only');
+      return res.data.tasks;
+    },
+  });
+}
+
+// R1.4：带依赖关系的任务列表（甘特关键路径计算用，独立缓存避免污染看板）
+export function useTasksWithDeps() {
+  return useQuery({
+    queryKey: ['tasks-deps'],
+    queryFn: async () => {
+      const res = await api.get<{ tasks: TaskItem[] }>('/tasks?withDeps=true');
       return res.data.tasks;
     },
   });
@@ -1129,7 +1140,7 @@ export function useDeleteChecklistItem(taskId: string | undefined) {
 
 // ==================== P6-D：批量任务操作 ====================
 
-export type BatchAction = 'setStatus' | 'setPriority' | 'setAssignee' | 'setPhase' | 'delete';
+export type BatchAction = 'setStatus' | 'setPriority' | 'setAssignee' | 'setPhase' | 'delete' | 'archive';
 
 export function useBatchTasks() {
   const qc = useQueryClient();
@@ -1147,8 +1158,129 @@ export function useBatchTasks() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: TASKS_KEY });
+      qc.invalidateQueries({ queryKey: ['archived-tasks'] });
     },
   });
+}
+
+// ==================== R1.1：工时记录与统计 ====================
+
+const TIMELOGS_KEY = ['timelogs'] as const;
+
+// 任务工时列表（详情面板用）
+export function useTaskTimeLogs(taskId: string | undefined) {
+  return useQuery({
+    queryKey: ['timelogs', 'task', taskId],
+    queryFn: async () => {
+      const res = await api.get<{ logs: TimeLog[] }>('/timelogs', { params: { taskId } });
+      return res.data.logs;
+    },
+    enabled: !!taskId,
+  });
+}
+
+// 登记工时（date "YYYY-MM-DD" 本地日历日；已完成任务需先解锁）
+export function useCreateTimeLog(taskId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { taskId: string; date?: string; hours: number; note?: string; userId?: string }) => {
+      const res = await api.post<{ log: TimeLog }>('/timelogs', { ...input, taskId });
+      return res.data.log;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['timelogs'] });
+      qc.invalidateQueries({ queryKey: ['timelog-summary'] });
+      qc.invalidateQueries({ queryKey: TASKS_KEY }); // spentHours 变化
+    },
+  });
+}
+
+// 修改工时（自己的、未确认的）
+export function useUpdateTimeLog() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...updates }: { id: string; date?: string; hours?: number; note?: string }) => {
+      const res = await api.patch<{ log: TimeLog }>(`/timelogs/${id}`, updates);
+      return res.data.log;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: TIMELOGS_KEY });
+      qc.invalidateQueries({ queryKey: ['timelog-summary'] });
+      qc.invalidateQueries({ queryKey: TASKS_KEY });
+    },
+  });
+}
+
+// 删除工时（自己的、未确认的；PM/Admin 可管他人）
+export function useDeleteTimeLog() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/timelogs/${id}`);
+      return id;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: TIMELOGS_KEY });
+      qc.invalidateQueries({ queryKey: ['timelog-summary'] });
+      qc.invalidateQueries({ queryKey: TASKS_KEY });
+    },
+  });
+}
+
+// 工时锁（PM/Admin：已完成任务解锁补录 / 重新锁定）
+export function useTimeLock() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, locked }: { id: string; locked: boolean }) => {
+      const res = await api.patch<{ task: TaskItem }>(`/tasks/${id}/time-lock`, { locked });
+      return res.data.task;
+    },
+    onSuccess: (task) => {
+      qc.setQueryData<TaskItem[]>(TASKS_KEY, (old) => (old ?? []).map((t) => (t.id === task.id ? { ...t, timeLocked: task.timeLocked } : t)));
+    },
+  });
+}
+
+// 月度工时汇总（month "YYYY-MM"，week 传本地任一天 "YYYY-MM-DD" 用于周窗口）
+export function useTimeLogSummary(month: string, week: string) {
+  return useQuery({
+    queryKey: ['timelog-summary', month, week],
+    queryFn: async () => {
+      const res = await api.get<TimeLogSummary>('/timelogs/summary', {
+        params: { month, week },
+      });
+      return res.data;
+    },
+    enabled: !!month && !!week,
+  });
+}
+
+// 月度确认/驳回（PM/Admin 按人按月）
+export function useApproveTimeLogs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { userId: string; month: string; action: 'approve' | 'reject' }) => {
+      const res = await api.post<{ ok: boolean; affected: number }>('/timelogs/approve', input);
+      return res.data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: TIMELOGS_KEY });
+      qc.invalidateQueries({ queryKey: ['timelog-summary'] });
+    },
+  });
+}
+
+// 月度工时表导出（xlsx blob 下载；PM/Admin 全员，其他成员仅自己）
+export async function exportTimeLogs(month: string) {
+  const res = await api.get(`/timelogs/export`, { params: { month }, responseType: 'blob' });
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `工时月报-${month}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // ==================== P6-C：审计日志 ====================

@@ -211,12 +211,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [enableConfetti, setEnableConfetti] = useState<boolean>(userSettings.enableConfetti);
 
-  // 当用户切换（登录/登出/恢复会话带来新 settings）时，同步本地 state
+  // 当用户切换（登录/登出/恢复会话带来新 settings）时，同步本地 state。
+  // R1 修复（P12 遗留启动竞态）：/auth/me 未返回时 user 为空、userSettings 是默认深色，
+  // 旧逻辑此时会用默认值覆盖「localStorage 已恢复的亮色选择」→ 刷新闪深色 + 本地存储被改写。
+  // 现在：无真实 settings 时跳过同步，保住本地初始化值。
   useEffect(() => {
-    setAccentColor(userSettings.accentColor);
-    setGlassBlur(userSettings.glassBlur);
-    setColorMode(userSettings.colorMode ?? 'dark');
-    setEnableConfetti(userSettings.enableConfetti);
+    const s = user?.settings;
+    if (!s) return;
+    setAccentColor(s.accentColor);
+    setGlassBlur(s.glassBlur);
+    setColorMode(s.colorMode ?? 'dark');
+    setEnableConfetti(s.enableConfetti);
     // 仅依赖 user?.settings 的各字段，避免 user 引用变化导致重置本地编辑中的值
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.settings?.accentColor, user?.settings?.glassBlur, user?.settings?.colorMode, user?.settings?.enableConfetti]);

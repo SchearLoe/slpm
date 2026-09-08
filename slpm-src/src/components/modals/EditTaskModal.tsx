@@ -3,19 +3,23 @@ import { isoToLocalInput } from '@/lib/datetime';
 import { Edit3, CheckCircle2, Trash2 } from 'lucide-react';
 import { Priority, TaskStatus } from '@/types';
 import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
 import { LiquidModal } from '@/components/ui/LiquidModal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { TagPicker } from '@/components/modals/TagPicker';
 import { TagManageModal } from '@/components/modals/TagManageModal';
 import { motion } from 'framer-motion';
-import { useUpdateTask, useDeleteTask, useProductVersions } from '@/lib/queries';
+import { useUpdateTask, useDeleteTask, useProductVersions, useWorkspaceMembers } from '@/lib/queries';
 import { apiError } from '@/lib/api';
 
 export const EditTaskModal: React.FC = () => {
   const { editingTask, setEditingTask, setSelectedTask, currentWorkspace, products } = useApp();
+  const { user } = useAuth();
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
+  // R1.2：改派负责人（成员下拉）
+  const membersQ = useWorkspaceMembers(currentWorkspace?.id);
   // P3：当前工作区所属产品线的版本列表
   const productId = currentWorkspace?.productId ?? null;
   const { data: versions = [] } = useProductVersions(productId ?? undefined);
@@ -25,7 +29,7 @@ export const EditTaskModal: React.FC = () => {
   const [priority, setPriority] = useState<Priority>('高');
   const [status, setStatus] = useState<TaskStatus>('进行中');
   const [deadlineInput, setDeadlineInput] = useState('');
-  const [assignee, setAssignee] = useState('');
+  const [assigneeId, setAssigneeId] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagManageOpen, setTagManageOpen] = useState(false);
@@ -44,7 +48,7 @@ export const EditTaskModal: React.FC = () => {
     setDeadlineInput(
       editingTask.deadline ? isoToLocalInput(editingTask.deadline) : '',
     );
-    setAssignee(editingTask.assignee?.name || '');
+    setAssigneeId(editingTask.assigneeId ?? (editingTask.assignee && 'id' in editingTask.assignee ? editingTask.assignee.id : '') ?? '');
     setDescription(editingTask.description);
     setTags(editingTask.tags ?? []);
     setVersionId(editingTask.productVersionId ?? '');
@@ -69,6 +73,8 @@ export const EditTaskModal: React.FC = () => {
         deadline: deadlineInput ? new Date(deadlineInput).toISOString() : undefined,
         description,
         tags,
+        // R1.2：改派负责人
+        assigneeId: assigneeId || null,
         // P3：产品版本（可选）
         ...(versions.length > 0 ? { productVersionId: versionId || null } : {}),
         // P4-2：预估工时（可选；空串 → 清空）
@@ -183,8 +189,27 @@ export const EditTaskModal: React.FC = () => {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] text-white/40 mb-1.5">负责人</label>
-            <input className={field} value={assignee} onChange={(e) => setAssignee(e.target.value)} disabled />
-            <p className="text-[10px] text-white/30 mt-1">指派关系以当前登录用户为准（团队版可改派）</p>
+            <LiquidSelect
+              value={assigneeId}
+              onChange={setAssigneeId}
+              aria-label="负责人"
+              options={(() => {
+                const opts = (membersQ.data ?? []).map((m) => ({
+                  value: m.userId,
+                  label: `${m.name}${m.userId === user?.id ? '（我）' : ''}`,
+                }));
+                // 当前负责人不在成员列表时兜底显示，避免回显丢失
+                const cur = editingTask?.assignee;
+                if (cur && 'id' in cur && cur.id && !opts.some((o) => o.value === cur.id)) {
+                  opts.unshift({ value: cur.id, label: cur.name });
+                }
+                if (!assigneeId && !opts.some((o) => o.value === '')) {
+                  opts.unshift({ value: '', label: '未指派' });
+                }
+                return opts;
+              })()}
+            />
+            <p className="text-[10px] text-white/30 mt-1">改派后系统会通知新负责人并记录活动流</p>
           </div>
           <div>
             <label className="block text-[11px] text-white/40 mb-1.5">截止时间</label>

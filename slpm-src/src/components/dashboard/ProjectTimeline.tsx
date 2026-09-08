@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Target } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronLeft, ChevronRight, Target, Route } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
-import { useTasks } from '@/lib/queries';
+import { useTasksWithDeps, useUpdateTask } from '@/lib/queries';
+import { useToast } from '@/components/ui/Toast';
+import { apiError } from '@/lib/api';
 import { TaskItem } from '@/types';
 
 interface ProjectTimelineProps {
@@ -23,11 +25,75 @@ function fmtDate(dateStr: string): string {
   return `${d.getMonth()+1}.${d.getDate()}`;
 }
 
+/** 日期平移 N 天（R1.4 拖拽调整），返回 ISO */
+function shiftDate(dateStr: string, days: number): string {
+  return new Date(new Date(dateStr).getTime() + days * DAY_MS).toISOString();
+}
+
+/**
+ * R1.4：关键路径计算 —— 依赖图（A blocks B ⇒ 边 A→B）上按「时长」求最长链。
+ * 朴素 DP（任务规模千级以内），返回链上任务 id 集合。
+ */
+function computeCriticalPath(tasks: TaskItem[]): Set<string> {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  // 前驱 = blockedBy 中存在于当前列表的任务
+  const preds = new Map<string, string[]>();
+  for (const t of tasks) {
+    preds.set(
+      t.id,
+      (t.blockedBy ?? []).map((d) => d.dependsOnTask.id).filter((id) => byId.has(id)),
+    );
+  }
+  const duration = (t: TaskItem): number => {
+    if (!t.startDate || !t.deadline) return 1;
+    return Math.max(1, Math.round((new Date(t.deadline).getTime() - new Date(t.startDate).getTime()) / DAY_MS));
+  };
+  const memo = new Map<string, { len: number; prev: string | null }>();
+  const visit = (id: string, stack: Set<string>): { len: number; prev: string | null } => {
+    const hit = memo.get(id);
+    if (hit) return hit;
+    if (stack.has(id)) return { len: 0, prev: null }; // 环保护
+    stack.add(id);
+    let best: { len: number; prev: string | null } = { len: 0, prev: null };
+    for (const p of preds.get(id) ?? []) {
+      const r = visit(p, stack);
+      if (r.len > best.len) best = { len: r.len, prev: p };
+    }
+    stack.delete(id);
+    const result = { len: best.len + duration(byId.get(id)!), prev: best.prev };
+    memo.set(id, result);
+    return result;
+  };
+  let tail: string | null = null;
+  let tailLen = -1;
+  for (const t of tasks) {
+    const r = visit(t.id, new Set());
+    if (r.len > tailLen) {
+      tailLen = r.len;
+      tail = t.id;
+    }
+  }
+  const path = new Set<string>();
+  let cur = tail;
+  while (cur) {
+    path.add(cur);
+    cur = memo.get(cur)?.prev ?? null;
+  }
+  // 单点链（无依赖关系）不叫「关键路径」，不高亮避免误导
+  return path.size > 1 ? path : new Set();
+}
+
 export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }) => {
-  const { data: tasks = [] } = useTasks();
+  // R1.4：使用带依赖关系的任务数据（独立缓存，不影响看板）
+  const { data: tasks = [] } = useTasksWithDeps();
+  const updateTask = useUpdateTask();
+  const { show, ToastEl } = useToast();
   const [scale, setScale] = useState<Scale>('周');
   const [windowStart, setWindowStart] = useState(0); // days from origin
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+
+  // R1.4：条形拖拽调整起止日期（整体平移，天为步进）
+  const [drag, setDrag] = useState<{ taskId: string; originX: number; dayPx: number; deltaDays: number } | null>(null);
 
   // 计算日期窗口
   const ganttTasks = useMemo(() => {
@@ -41,6 +107,51 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
   }, [tasks]);
 
   const milestones = useMemo(() => tasks.filter((t) => t.milestone), [tasks]);
+
+  // R1.4：关键路径（有 ≥2 条依赖边时才计算）
+  const criticalPath = useMemo(
+    () => computeCriticalPath(tasks),
+    [tasks],
+  );
+
+  // 拖拽全局监听（move/up 挂 window，防止移出条形后丢事件）
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  useEffect(() => {
+    if (!drag) return;
+    const onMove = (e: MouseEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const deltaDays = Math.round((e.clientX - d.originX) / d.dayPx);
+      if (deltaDays !== d.deltaDays) setDrag({ ...d, deltaDays });
+    };
+    const onUp = async () => {
+      const d = dragRef.current;
+      setDrag(null);
+      if (!d || d.deltaDays === 0) return;
+      const task = tasks.find((t) => t.id === d.taskId);
+      if (!task) return;
+      const s = task.startDate || task.deadline!;
+      const e = task.deadline || task.startDate!;
+      try {
+        await updateTask.mutateAsync({
+          id: task.id,
+          startDate: shiftDate(s, d.deltaDays),
+          deadline: shiftDate(e, d.deltaDays),
+        });
+        show(`「${task.title}」已平移 ${d.deltaDays > 0 ? '+' : ''}${d.deltaDays} 天`);
+      } catch (err) {
+        show(apiError(err, '调整日期失败'));
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.taskId, drag === null, tasks]);
 
   // 自动计算窗口范围
   const { origin, totalDays, windowDays } = useMemo(() => {
@@ -76,6 +187,7 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
   if (ganttTasks.length === 0 && milestones.length === 0) {
     return (
       <div className="liquid-glass p-3.5 sm:p-4 overflow-hidden">
+        {ToastEl}
         <div className="text-center py-10 text-[12px] text-white/35">
           <Target className="w-6 h-6 mx-auto mb-2 text-white/20" />
           设置任务的开始日期或截止日期后，将在此显示甘特图
@@ -86,6 +198,7 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
 
   return (
     <div className="liquid-glass p-3.5 sm:p-4 overflow-hidden">
+      {ToastEl}
       <div className="flex items-center justify-between gap-2 pb-3 mb-1 border-b border-white/[0.06] flex-nowrap min-w-0">
         <div className="flex items-center gap-2.5 shrink-0 min-w-0">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
@@ -94,6 +207,12 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
             <button onClick={() => shiftWindow(-1)} className="p-1 rounded-lg text-white/40 hover:text-white" title="向前"><ChevronLeft className="w-3.5 h-3.5" /></button>
             <button onClick={() => shiftWindow(1)} className="p-1 rounded-lg text-white/40 hover:text-white" title="向后"><ChevronRight className="w-3.5 h-3.5" /></button>
           </div>
+          {/* R1.4：关键路径图例 */}
+          {criticalPath.size > 0 && (
+            <span className="hidden md:inline-flex items-center gap-1 text-[10px] text-amber-300/90 whitespace-nowrap" title="依赖链上决定项目最短工期的任务序列">
+              <Route className="w-3 h-3" /> 关键路径 {criticalPath.size} 项
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <LiquidSelect variant="pill" value={scale} onChange={(v) => setScale(v as Scale)}
@@ -135,15 +254,20 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
                 const s = dayIndex(task.start, origin) - windowStart;
                 const e = dayIndex(task.end, origin) - windowStart;
                 const visible = !(e < 0 || s >= axisCount);
-                const left = `${Math.max(0, (s / axisCount) * 100)}%`;
-                const width = `${Math.max(4/axisCount*100, ((Math.min(e, axisCount) - Math.max(s, 0)) / axisCount) * 100)}%`;
+                const onCritical = criticalPath.has(task.id);
+                // R1.4：拖拽预览 —— 整体平移 deltaDays（列宽 = (100%-100px)/axisCount，百分比换算基于轨道宽）
+                const dragDelta = drag?.taskId === task.id ? drag.deltaDays : 0;
+                const sEff = s + dragDelta;
+                const eEff = e + dragDelta;
+                const left = `${Math.max(0, (sEff / axisCount) * 100)}%`;
+                const width = `${Math.max(4/axisCount*100, ((Math.min(eEff, axisCount) - Math.max(sEff, 0)) / axisCount) * 100)}%`;
                 return (
                   <motion.div key={task.id} layout initial={{opacity:0,y:6}} animate={{opacity:1,y:0}}
                     className="grid items-center text-[11px] gap-0"
                     style={{ gridTemplateColumns: `100px repeat(${axisCount}, minmax(0,1fr))` }}>
                     <button onClick={() => { setSelectedTaskId(task.id); onSelectTask?.(task.id); }}
                       className="text-white/50 font-medium flex items-center gap-1.5 pr-2 truncate text-left hover:text-white pl-1">
-                      {task.milestone ? <Target className="w-2.5 h-2.5 text-amber-400 shrink-0" /> : <span className="w-1 h-1 rounded-full bg-white/35 shrink-0" />}
+                      {task.milestone ? <Target className="w-2.5 h-2.5 text-amber-400 shrink-0" /> : onCritical ? <Route className="w-2.5 h-2.5 text-amber-300 shrink-0" /> : <span className="w-1 h-1 rounded-full bg-white/35 shrink-0" />}
                       <span className="truncate">{task.title}</span>
                     </button>
                     <div className="relative h-7 rounded-full bg-black/30 border border-white/[0.05]"
@@ -151,13 +275,23 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
                       {visible && (
                         <button
                           onClick={() => { setSelectedTaskId(task.id); onSelectTask?.(task.id); }}
-                          className={`absolute top-1 bottom-1 rounded-full border px-2.5 flex items-center text-[10px] cursor-pointer overflow-hidden ${
+                          onMouseDown={(ev) => {
+                            // R1.4：非里程碑条可拖拽平移日期（左键按住横移，mouseup 落库）
+                            if (task.milestone || ev.button !== 0) return;
+                            ev.preventDefault();
+                            const track = ev.currentTarget.parentElement as HTMLElement;
+                            const dayPx = track.getBoundingClientRect().width / axisCount;
+                            setDrag({ taskId: task.id, originX: ev.clientX, dayPx, deltaDays: 0 });
+                          }}
+                          className={`absolute top-1 bottom-1 rounded-full border px-2.5 flex items-center text-[10px] cursor-grab active:cursor-grabbing overflow-hidden select-none ${
                             task.milestone
                               ? 'bg-amber-400/20 border-amber-400/40 text-amber-300 left-1/2 -translate-x-1/2 w-6'
-                              : 'bg-emerald-400/20 border-emerald-400/35 text-emerald-100'
-                          } ${selectedTaskId === task.id ? 'ring-1 ring-emerald-300/40' : ''}`}
+                              : onCritical
+                                ? 'bg-amber-400/25 border-amber-300/60 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.25)]'
+                                : 'bg-emerald-400/20 border-emerald-400/35 text-emerald-100'
+                          } ${selectedTaskId === task.id ? 'ring-1 ring-emerald-300/40' : ''} ${dragDelta !== 0 ? 'opacity-80' : ''}`}
                           style={task.milestone ? {} : { left, width }}
-                          title={`${task.title} · ${fmtDate(task.start)} – ${fmtDate(task.end)}`}>
+                          title={`${task.title} · ${fmtDate(task.start)} – ${fmtDate(task.end)}${onCritical ? ' · 关键路径' : ''}${task.milestone ? '' : ' · 拖拽可调整日期'}`}>
                           {!task.milestone && <span className="truncate font-medium">{task.title}</span>}
                         </button>
                       )}

@@ -21,8 +21,10 @@ import { springSoft } from '@/lib/motion';
 import { LiquidModal } from '@/components/ui/LiquidModal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Avatar } from '@/components/ui/Avatar';
+import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { TaskChecklist } from '@/components/dashboard/TaskChecklist';
-import { useCompleteTask, useUpdateTask, useArchiveTask, useComments, useCreateComment, useUpdateComment, useDeleteComment, useTaskActivity, streamAiSuggest } from '@/lib/queries';
+import { TimeLogPanel } from '@/components/dashboard/TimeLogPanel';
+import { useCompleteTask, useUpdateTask, useArchiveTask, useComments, useCreateComment, useUpdateComment, useDeleteComment, useTaskActivity, useWorkspaceMembers, streamAiSuggest } from '@/lib/queries';
 import { apiError } from '@/lib/api';
 import confetti from 'canvas-confetti';
 
@@ -56,11 +58,13 @@ function renderCommentBody(body: string): React.ReactNode {
 }
 
 export const AISmartDetailPanel: React.FC = () => {
-  const { selectedTask, setSelectedTask, setEditingTask, enableConfetti, currentRole } = useApp();
+  const { selectedTask, setSelectedTask, setEditingTask, enableConfetti, currentRole, currentWorkspace } = useApp();
   const { user } = useAuth();
   const completeTask = useCompleteTask();
   const updateTask = useUpdateTask();
   const archiveTask = useArchiveTask();
+  // R1.2：改派下拉的工作区成员列表
+  const membersQ = useWorkspaceMembers(currentWorkspace?.id);
   // P1-1：评论 / 活动流（task 可能 undefined，hooks 内部用 enabled 守卫）
   const commentsQ = useComments(selectedTask?.id);
   const createComment = useCreateComment(selectedTask?.id);
@@ -175,7 +179,10 @@ export const AISmartDetailPanel: React.FC = () => {
               </div>
 
               <div className="mt-4 space-y-3">
-                <div className="text-[11px] font-mono text-white/35 tracking-wider">{task.id}</div>
+                {/* R1.3：业务编号（T-xxxx）为主标识，完整 cuid 收进菜单 */}
+                <div className="text-[11px] font-mono text-emerald-300/80 tracking-wider">
+                  T-{task.number ?? '?'}
+                </div>
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-[18px] font-bold text-white tracking-tight leading-snug">{task.title}</h2>
                   <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-400/15 text-emerald-300 border border-emerald-400/30">
@@ -188,13 +195,39 @@ export const AISmartDetailPanel: React.FC = () => {
               </div>
 
               <div className="mt-5 space-y-3 text-[12px]">
+                {/* R1.2：负责人可直接改派（成员下拉；后端记活动流并通知新负责人） */}
                 <Meta label="负责人">
-                  <span className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full liquid-icon-well text-[9px] font-bold flex items-center justify-center">
-                      {task.assignee?.avatar || 'BR'}
+                  {membersQ.data && membersQ.data.length > 0 ? (
+                    <LiquidSelect
+                      value={task.assigneeId ?? (task.assignee && 'id' in task.assignee ? task.assignee.id : '') ?? ''}
+                      onChange={(v) => {
+                        const cur = task.assigneeId ?? (task.assignee && 'id' in task.assignee ? task.assignee.id : '') ?? '';
+                        if (!v || v === cur) return;
+                        updateTask.mutate(
+                          { id: task.id, assigneeId: v },
+                          {
+                            onSuccess: (updated) => {
+                              setSelectedTask(updated);
+                              flash('负责人已更新，已通知对方');
+                            },
+                            onError: (err) => flash(apiError(err, '改派失败')),
+                          },
+                        );
+                      }}
+                      aria-label="改派负责人"
+                      options={membersQ.data.map((m) => ({
+                        value: m.userId,
+                        label: `${m.name}${m.userId === user?.id ? '（我）' : ''}`,
+                      }))}
+                    />
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full liquid-icon-well text-[9px] font-bold flex items-center justify-center">
+                        {task.assignee?.avatar || 'BR'}
+                      </span>
+                      <span className="text-white/85 font-medium">{task.assignee?.name ?? '未指派'}</span>
                     </span>
-                    <span className="text-white/85 font-medium">{task.assignee?.name}</span>
-                  </span>
+                  )}
                 </Meta>
                 <Meta label="所属项目">
                   <span className="flex items-center gap-1.5 text-white/85 font-medium">
@@ -280,6 +313,9 @@ export const AISmartDetailPanel: React.FC = () => {
               {/* P1-1：活动流（评论 + 任务变更合并，时间倒序） */}
               {/* P6-B：任务清单（Checklist，可勾选子项 + 完成度） */}
               <TaskChecklist taskId={task.id} />
+
+              {/* R1.1：工时登记（列表 + 上报 + 锁定管理） */}
+              <TimeLogPanel task={task} onFlash={flash} />
 
               <div className="mt-3 p-3.5 rounded-2xl bg-black/25 border border-white/[0.07] space-y-2.5">
                 <div className="flex items-center gap-1.5 text-[12px] font-bold text-white">
@@ -508,10 +544,11 @@ export const AISmartDetailPanel: React.FC = () => {
                     >
                       {[
                         {
+                          // R1.3：复制完整任务 ID（cuid，用于 API/排查；业务编号 T-xxx 已在标题上方展示）
                           label: '复制任务 ID',
                           action: () => {
-                            navigator.clipboard?.writeText(task.id);
-                            flash('已复制任务 ID');
+                            navigator.clipboard?.writeText(`${task.number ? `T-${task.number} · ` : ''}${task.id}`);
+                            flash('已复制任务编号与 ID');
                           },
                         },
                         { label: '编辑任务', action: () => setEditingTask(task) },

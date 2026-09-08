@@ -61,6 +61,10 @@ model User {
   auditLogs AuditLog[] @relation("AuditLogActor")
   // P7-C：关注的任务
   watchingTasks TaskWatcher[] @relation("TaskWatcherUser")
+  // R1.1：登记的工时
+  timeLogs TimeLog[] @relation("TimeLogUser")
+  // R1.1：经手审批的工时（approver）
+  approvedTimeLogs TimeLog[] @relation("TimeLogApprover")
 }
 
 model UserSettings {
@@ -115,10 +119,16 @@ model Task {
 
   // P4-2：预估工时（小时，燃尽图/负荷统计用）
   estimatedHours Float?
-  // P7-A：实际已记录工时（小时，估时偏差分析用）
+  // P7-A：实际已记录工时（小时，估时偏差分析用；由 TimeLog 增删改自动重算）
   spentHours Float @default(0)
   // P7-B：归档标记（true 则从默认列表/看板隐藏，仍可通过筛选访问）
   archived Boolean @default(false)
+  // R1.1：工时锁 —— 任务完成时自动上锁；PM/Admin 可解锁补录
+  timeLocked Boolean @default(false)
+  // R1.3：工作区内自增业务编号（展示为 T-{number}，替代 cuid 的可读标识）
+  number Int?
+
+  @@unique([workspaceId, number])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -141,6 +151,8 @@ model Task {
   checklist TaskChecklistItem[]
   // P7-C：任务关注者（Watcher，订阅状态变更通知）
   watchers TaskWatcher[]
+  // R1.1：工时记录
+  timeLogs TimeLog[]
 }
 
 // ============ 任务清单子项（P6-B Checklist） ============
@@ -315,6 +327,10 @@ model Workspace {
   notifications Notification[]
   // P6-A：工作区标签库
   tags Tag[]
+  // R1.3：任务编号发号器（创建任务时 +1，任务取该值作为业务编号）
+  taskSeq Int @default(0)
+  // R1.1：工作区内工时记录
+  timeLogs TimeLog[]
 }
 
 // ============ 标签（P6-A：工作区级标签库 + 颜色） ============
@@ -468,6 +484,34 @@ model AiUsageRecord {
   @@index([userId])
   @@index([workspaceId])
   @@index([createdAt])
+}
+
+// ============ 工时记录（R1.1） ============
+// 任务级工时上报：一日可多条。date 存 "YYYY-MM-DD" 字符串（本地日历日），
+// 从根上规避 datetime → UTC 的时区漂移（P13 教训）。月度聚合/排序用字符串比较即可。
+// 审批：PM/Admin 按人按月批量确认（approvedBy/approvedAt 置值）；驳回则清空允许改。
+
+model TimeLog {
+  id          String   @id @default(cuid())
+  taskId      String
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String   // 工时归属人（干活的成员，默认创建者本人）
+  user        User     @relation("TimeLogUser", fields: [userId], references: [id], onDelete: Cascade)
+  date        String   @db.VarChar(10) // "YYYY-MM-DD"
+  hours       Float    // 小时数（0.25 ~ 24）
+  note        String   @default("")
+  // 月度确认（轻审批）：PM/Admin 批量批准后置值；驳回清空
+  approvedBy  String?
+  approver    User?    @relation("TimeLogApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
+  approvedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([workspaceId, userId, date])
+  @@index([date])
 }
 
 // ============ 审计日志（P6-C：系统级操作记录） ============

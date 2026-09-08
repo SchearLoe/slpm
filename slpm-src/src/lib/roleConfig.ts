@@ -23,7 +23,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-fuchsia-300 bg-fuchsia-400/15',
     landingPage: 'product',
     defaultTaskFilter: 'all',
-    navOrder: ['product', 'overview', 'tasks', 'schedule', 'analytics', 'collaboration', 'files', 'knowledge', 'settings'],
+    navOrder: ['product', 'overview', 'tasks', 'timelogs', 'schedule', 'analytics', 'collaboration', 'files', 'knowledge', 'settings'],
     readOnlyPages: [],
   },
   pm: {
@@ -31,7 +31,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-emerald-300 bg-emerald-400/15',
     landingPage: 'overview',
     defaultTaskFilter: 'all',
-    navOrder: ['overview', 'tasks', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
+    navOrder: ['overview', 'tasks', 'timelogs', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
     readOnlyPages: [],
   },
   dev: {
@@ -39,7 +39,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-cyan-300 bg-cyan-400/15',
     landingPage: 'tasks',
     defaultTaskFilter: 'assigned',
-    navOrder: ['tasks', 'schedule', 'files', 'knowledge', 'overview', 'collaboration', 'analytics', 'settings'],
+    navOrder: ['tasks', 'timelogs', 'schedule', 'files', 'knowledge', 'overview', 'collaboration', 'analytics', 'settings'],
     readOnlyPages: ['overview', 'analytics'],
   },
   qa: {
@@ -47,7 +47,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-amber-300 bg-amber-400/15',
     landingPage: 'tasks',
     defaultTaskFilter: 'phase-qa',
-    navOrder: ['tasks', 'schedule', 'knowledge', 'files', 'overview', 'analytics', 'collaboration', 'settings'],
+    navOrder: ['tasks', 'timelogs', 'schedule', 'knowledge', 'files', 'overview', 'analytics', 'collaboration', 'settings'],
     readOnlyPages: ['overview', 'analytics'],
   },
   admin: {
@@ -55,7 +55,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-violet-300 bg-violet-400/15',
     landingPage: 'overview',
     defaultTaskFilter: 'all',
-    navOrder: ['overview', 'tasks', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
+    navOrder: ['overview', 'tasks', 'timelogs', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
     readOnlyPages: [],
   },
 };
