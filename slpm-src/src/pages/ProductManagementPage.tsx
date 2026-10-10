@@ -544,7 +544,7 @@ export const ProductManagementPage: React.FC = () => {
                 </h3>
                 <div className="flex items-center gap-2 flex-wrap">
                   <LiquidSelect variant="pill" placeholder="全部项目" value={fWorkspace} onChange={setFWorkspace}
-                    options={[{ value: '', label: '全部项目' }, ...(detail?.workspaces ?? []).map((w) => ({ value: w.id, label: w.name }))]} />
+                    options={[{ value: '', label: '全部项目' }, ...(detail?.workspaces ?? []).map((w) => ({ value: w.id, label: w.stage ? `${w.name}（${w.stage}）` : w.name }))]} />
                   <LiquidSelect variant="pill" placeholder="全部版本" value={fVersion} onChange={setFVersion}
                     options={[{ value: '', label: '全部版本' }, ...versions.map((v) => ({ value: v.id, label: v.name }))]} />
                   <LiquidSelect variant="pill" placeholder="全部状态" value={fStatus} onChange={setFStatus}

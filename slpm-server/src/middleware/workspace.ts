@@ -18,7 +18,7 @@ export const requireWorkspace = asyncHandler(async (req: Request, _res: Response
     return next(new ApiError(403, '未指定工作区，请在侧栏选择一个工作区'));
   }
 
-  // 校验当前用户是该工作区成员
+  // 校验当前用户是该工作区成员（联查工作区阶段，供关闭态只读门禁使用）
   const membership = await prisma.workspaceMember.findUnique({
     where: {
       workspaceId_userId: {
@@ -26,11 +26,17 @@ export const requireWorkspace = asyncHandler(async (req: Request, _res: Response
         userId: req.user!.sub,
       },
     },
-    select: { role: true },
+    select: { role: true, workspace: { select: { stage: true } } },
   });
 
   if (!membership) {
     return next(new ApiError(403, '你不是该工作区的成员，无权访问'));
+  }
+
+  // R2.2：项目生命周期「关闭」= 只读归档态 —— 所有非 GET 写操作统一拒绝。
+  // 阶段流转接口自身需要写（退出关闭态的管理动作），单独放行。
+  if (membership.workspace.stage === '关闭' && req.method !== 'GET' && !req.path.endsWith('/stage')) {
+    return next(new ApiError(403, '项目已关闭归档，处于只读状态；如需恢复请联系管理员先流转阶段'));
   }
 
   req.workspace = {

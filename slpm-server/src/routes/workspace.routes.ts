@@ -6,6 +6,8 @@ import { requireAdmin, requireWorkspace } from '../middleware/workspace.js';
 import { getOnlineUsersList } from '../lib/ws.js';
 import { ApiError } from '../middleware/error.js';
 import { writeAudit } from '../lib/audit.js';
+import { WORKSPACE_STAGE } from '../lib/constants.js';
+import { notifyWorkspaceStageChanged } from '../lib/notify.js';
 
 const router = Router();
 
@@ -28,7 +30,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const memberships = await prisma.workspaceMember.findMany({
       where: { userId: req.user!.sub },
-      include: { workspace: { select: { id: true, name: true, slug: true, productId: true } } },
+      include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, stageChangedAt: true } } },
       orderBy: { createdAt: 'asc' },
     });
     const workspaces = memberships.map((m) => ({
@@ -36,6 +38,9 @@ router.get(
       name: m.workspace.name,
       slug: m.workspace.slug,
       productId: m.workspace.productId, // P3：产品线归属（可空）
+      // R2.2：项目生命周期阶段（「关闭」= 只读归档）
+      stage: m.workspace.stage,
+      stageChangedAt: m.workspace.stageChangedAt,
       role: m.role as WsRole,
     }));
     res.json({ workspaces });
@@ -106,7 +111,7 @@ router.post(
       select: { id: true, name: true, slug: true, productId: true },
     });
     res.status(201).json({
-      workspace: { ...workspace, role: 'admin' as WsRole },
+      workspace: { ...workspace, stage: '立项', stageChangedAt: new Date().toISOString(), role: 'admin' as WsRole },
     });
   }),
 );
@@ -148,6 +153,59 @@ router.get(
           .map((d) => ({ id: d.department.id, name: d.department.name, isPrimary: d.isPrimary })),
       })),
     });
+  }),
+);
+
+// PATCH /api/workspaces/:id/stage —— R2.2 项目生命周期阶段流转（PM/Admin）
+// 流转写审计（workspace_stage_change，含 from→to）并通知全体现存成员；「关闭」为只读归档态。
+const stageSchema = z.object({ stage: z.enum(WORKSPACE_STAGE) });
+
+router.patch(
+  '/:id/stage',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    if (req.workspace!.role !== 'admin' && req.workspace!.role !== 'pm') {
+      throw new ApiError(403, '仅管理员或项目经理可流转项目阶段');
+    }
+    // :id 必须与工作区上下文一致
+    if (req.params.id !== req.workspace!.id) {
+      throw new ApiError(400, '工作区上下文与路由不一致');
+    }
+    const parsed = stageSchema.safeParse(req.body);
+    if (!parsed.success) throw new ApiError(400, '参数校验失败', parsed.error.flatten());
+    const nextStage = parsed.data.stage;
+
+    const before = await prisma.workspace.findUnique({
+      where: { id: req.workspace!.id },
+      select: { id: true, name: true, stage: true },
+    });
+    if (!before) throw new ApiError(404, '工作区不存在');
+    if (before.stage === nextStage) {
+      return res.json({ workspace: { id: before.id, stage: before.stage, stageChangedAt: null }, changed: false });
+    }
+
+    const updated = await prisma.workspace.update({
+      where: { id: before.id },
+      data: { stage: nextStage, stageChangedAt: new Date(), stageChangedBy: req.user!.sub },
+      select: { id: true, stage: true, stageChangedAt: true },
+    });
+
+    writeAudit(
+      {
+        actorId: req.user!.sub,
+        action: 'workspace_stage_change',
+        target: `项目「${before.name}」阶段 ${before.stage} → ${nextStage}`,
+        workspaceId: req.workspace!.id,
+        metadata: { from: before.stage, to: nextStage },
+      },
+      req,
+    ).catch(() => {});
+
+    // 工作区通知：全体现存成员（操作者除外）
+    notifyWorkspaceStageChanged(before.id, before.name, before.stage, nextStage, req.user!.sub).catch(() => {});
+
+    res.json({ workspace: updated, changed: true });
   }),
 );
 

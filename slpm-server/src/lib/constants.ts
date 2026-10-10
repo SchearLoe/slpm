@@ -17,6 +17,13 @@ export type TaskPhase = (typeof TASK_PHASE)[number];
 export const PRIORITY = ['高', '中', '低'] as const;
 export type Priority = (typeof PRIORITY)[number];
 
+// 项目生命周期阶段（R2.2：立项→…→关闭，与真实交付周期对齐）。
+// 「关闭」为只读归档态：requireWorkspace 对非 GET 请求统一拒绝。
+export const WORKSPACE_STAGE = [
+  '立项', '招投标', '合同签订', '开工', '开发', '测试', '上线', '初验', '终验', '维保', '关闭',
+] as const;
+export type WorkspaceStage = (typeof WORKSPACE_STAGE)[number];
+
 // 工作区职能角色（P2-1）
 export const WS_ROLES = ['admin', 'pm', 'dev', 'qa', 'po'] as const;
 export type WsRole = (typeof WS_ROLES)[number];

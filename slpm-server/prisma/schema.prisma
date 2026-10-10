@@ -56,19 +56,21 @@ model User {
   notifications Notification[]
 
   // P3：创建的产品线
-  ownedProducts    Product[]        @relation("ProductOwner")
+  ownedProducts          Product[]        @relation("ProductOwner")
   // P6-C：审计日志（作为操作者）
-  auditLogs        AuditLog[]       @relation("AuditLogActor")
+  auditLogs              AuditLog[]       @relation("AuditLogActor")
   // P7-C：关注的任务
-  watchingTasks    TaskWatcher[]    @relation("TaskWatcherUser")
+  watchingTasks          TaskWatcher[]    @relation("TaskWatcherUser")
   // R1.1：登记的工时
-  timeLogs         TimeLog[]        @relation("TimeLogUser")
+  timeLogs               TimeLog[]        @relation("TimeLogUser")
   // R1.1：经手审批的工时（approver）
-  approvedTimeLogs TimeLog[]        @relation("TimeLogApprover")
+  approvedTimeLogs       TimeLog[]        @relation("TimeLogApprover")
   // R2.1：部门归属（多对多，isPrimary 标主属部门）
-  departments      UserDepartment[]
+  departments            UserDepartment[]
   // R2.1：担任主管的部门
-  ledDepartments   Department[]     @relation("DepartmentLeader")
+  ledDepartments         Department[]     @relation("DepartmentLeader")
+  // R2.2：经手项目阶段流转的工作区
+  stageChangedWorkspaces Workspace[]      @relation("WorkspaceStageChanger")
 }
 
 model UserSettings {
@@ -313,11 +315,17 @@ model ProductVersion {
 // ============ 工作区 / 成员（P1-2 多租户 + RBAC） ============
 
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique // URL 友好标识（cuid 兜底唯一）
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique // URL 友好标识（cuid 兜底唯一）
+  // R2.2：项目生命周期阶段（立项→招投标→合同签订→开工→开发→测试→上线→初验→终验→维保→关闭）。
+  // 阶段流转走 PATCH /workspaces/:id/stage（PM/Admin），写审计；「关闭」为只读归档态。
+  stage          String   @default("立项")
+  stageChangedAt DateTime @default(now())
+  stageChangedBy String?
+  stageChanger   User?    @relation("WorkspaceStageChanger", fields: [stageChangedBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   // P3：所属产品线（可选——独立工作区可不归属任何产品）
   productId String?

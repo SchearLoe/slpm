@@ -10,7 +10,10 @@ import { useToast } from '@/components/ui/Toast';
 import { springSoft } from '@/lib/motion';
 import { ViewTransition } from '@/components/ui/PageTransition';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
-import { useTasks, useCreateTask } from '@/lib/queries';
+import { useTasks, useCreateTask, useUpdateWorkspaceStage } from '@/lib/queries';
+import { useAuth } from '@/context/AuthContext';
+import { WORKSPACE_STAGE, WorkspaceStage } from '@/types';
+import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { computeOverview, computeMemberLoad, OverviewStats } from '@/lib/aggregations';
 import { apiError } from '@/lib/api';
 import { useApp } from '@/context/AppContext';
@@ -28,7 +31,12 @@ export const ProjectOverviewPage: React.FC = () => {
   const { show, ToastEl } = useToast();
   const { data: tasks = [], isLoading, isError, refetch } = useTasks();
   const navigate = useNavigate();
-  const { currentRole } = useApp();
+  const { currentRole, currentWorkspace } = useApp();
+  const { refreshUser } = useAuth();
+  // R2.2：项目生命周期阶段（总览展示 + PM/Admin 流转）
+  const stageMut = useUpdateWorkspaceStage();
+  const wsStage = currentWorkspace?.stage ?? '立项';
+  const isClosed = wsStage === '关闭';
   const roleCfg = getRoleConfig(currentRole);
   const isReadOnly = roleCfg.readOnlyPages.includes('overview');
   const isPM = currentRole === 'pm' || currentRole === 'admin';
@@ -43,6 +51,17 @@ export const ProjectOverviewPage: React.FC = () => {
     const d = new Date(t.deadline);
     return d <= weekEnd && t.status !== '已完成';
   }).sort((a,b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime()), [tasks]);
+
+  const handleStageChange = async (stage: string) => {
+    if (!currentWorkspace || stage === wsStage) return;
+    try {
+      await stageMut.mutateAsync({ id: currentWorkspace.id, stage: stage as WorkspaceStage });
+      await refreshUser();
+      show(stage === '关闭' ? '项目已进入关闭归档（只读），全成员已收到通知' : `项目阶段已流转为「${stage}」，全成员已收到通知`);
+    } catch (err) {
+      show(apiError(err, '阶段流转失败'));
+    }
+  };
 
   const [selectedModule, setSelectedModule] = useState<{ name: string; progress: number; color: string; count: number } | null>(null);
   const [tab, setTab] = useState<'health' | 'risk' | 'team'>('health');
@@ -159,6 +178,16 @@ export const ProjectOverviewPage: React.FC = () => {
         <span>以下指标基于当前工作区的真实任务数据实时聚合（里程碑、阻塞点、模块进度、成员负荷）。</span>
       </div>
 
+      {/* R2.2：项目已关闭 —— 只读归档横幅 */}
+      {isClosed && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-500/10 border border-slate-400/25 text-[11px] text-slate-300">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            项目已进入「关闭」只读归档：任务/日程/文件/工时的写操作已被禁用（界面提交会被拒绝）。如需恢复，请 PM/Admin 在上方阶段下拉中流转到其它阶段。
+          </span>
+        </div>
+      )}
+
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -194,6 +223,31 @@ export const ProjectOverviewPage: React.FC = () => {
                 项目管理视图
               </div>
             )}
+            {/* R2.2：项目生命周期阶段（全员可见；PM/Admin 可流转） */}
+            <div className="inline-flex items-center gap-2">
+              {isPM && !isReadOnly && !isClosed ? (
+                <div className="w-40">
+                  <LiquidSelect
+                    variant="pill"
+                    value={wsStage}
+                    onChange={handleStageChange}
+                    aria-label="项目阶段"
+                    options={WORKSPACE_STAGE.map((st) => ({ value: st, label: `阶段 · ${st}` }))}
+                  />
+                </div>
+              ) : (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                    isClosed
+                      ? 'bg-slate-500/15 border-slate-400/30 text-slate-300'
+                      : 'bg-cyan-500/10 border-cyan-400/25 text-cyan-300'
+                  }`}
+                >
+                  <Target className="w-3 h-3" />
+                  阶段 · {wsStage}
+                </span>
+              )}
+            </div>
             <div className="flex gap-2 pt-1">
               {(['health', 'risk', 'team'] as const).map((t) => (
                 <button

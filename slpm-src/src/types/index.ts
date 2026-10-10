@@ -46,12 +46,21 @@ export interface User {
 
 // ============ 工作区 / 成员（P1-2 多租户 + RBAC） ============
 
+// R2.2：项目生命周期阶段（与后端 constants 对齐）
+export const WORKSPACE_STAGE = [
+  '立项', '招投标', '合同签订', '开工', '开发', '测试', '上线', '初验', '终验', '维保', '关闭',
+] as const;
+export type WorkspaceStage = (typeof WORKSPACE_STAGE)[number];
+
 export interface WorkspaceMembership {
   id: string;
   name: string;
   slug: string;
   role: WsRole;
   productId?: string | null; // P3：所属产品线（可空）
+  // R2.2：项目生命周期阶段（「关闭」= 只读归档）
+  stage?: WorkspaceStage;
+  stageChangedAt?: string | null;
 }
 
 export interface WorkspaceMember {
@@ -435,6 +444,7 @@ export interface ProductWorkspaceLink {
   name: string;
   slug: string;
   createdAt: string;
+  stage?: WorkspaceStage; // R2.2：项目生命周期阶段
   role: WsRole | null; // null = 非我所属的工作区（别人关联进来的）
 }
 

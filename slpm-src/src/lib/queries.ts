@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
+import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
 
 // ============ 任务 ============
 
@@ -341,6 +341,20 @@ export function useWorkspaceMembers(workspaceId: string | undefined) {
       return res.data.members;
     },
     enabled: !!workspaceId,
+  });
+}
+
+// R2.2：项目生命周期阶段流转（PM/Admin；后端写审计 + 通知成员）。
+// 调用方需自行 refreshUser()（工作区列表来自 AuthContext 的 /auth/me state）并按需失效产品页缓存。
+export function useUpdateWorkspaceStage() {
+  return useMutation({
+    mutationFn: async ({ id, stage }: { id: string; stage: WorkspaceStage }) => {
+      const res = await api.patch<{ workspace: { id: string; stage: WorkspaceStage; stageChangedAt: string }; changed: boolean }>(
+        `/workspaces/${id}/stage`,
+        { stage },
+      );
+      return res.data;
+    },
   });
 }
 

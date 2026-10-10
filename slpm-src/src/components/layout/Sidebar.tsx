@@ -339,6 +339,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
                         {ws.role === 'admin' && (
                           <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-400/20 text-emerald-300 shrink-0">管理员</span>
                         )}
+                        {/* R2.2：项目生命周期阶段徽标（关闭态灰色高辨识） */}
+                        {ws.stage && (
+                          <span
+                            className={`text-[9px] px-1 py-0.5 rounded shrink-0 ${
+                              ws.stage === '关闭' ? 'bg-slate-400/20 text-slate-300' : 'bg-white/8 text-white/40'
+                            }`}
+                          >
+                            {ws.stage}
+                          </span>
+                        )}
                       </span>
                       {currentWorkspace?.id === ws.id && <UserCheck className="w-3.5 h-3.5 shrink-0" />}
                     </button>

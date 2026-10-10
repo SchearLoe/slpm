@@ -196,6 +196,48 @@ export async function notifyWatchers(
 }
 
 /**
+ * R2.2：项目阶段流转 —— 通知工作区全体现存成员（操作者除外）。
+ * 「关闭」态额外提示只读归档。
+ */
+export async function notifyWorkspaceStageChanged(
+  workspaceId: string,
+  workspaceName: string,
+  fromStage: string,
+  toStage: string,
+  actorId: string,
+): Promise<void> {
+  const memberships = await prisma.workspaceMember.findMany({
+    where: { workspaceId },
+    select: { userId: true },
+  });
+  const recipientIds = memberships.map((m) => m.userId).filter((uid) => uid !== actorId);
+  if (recipientIds.length === 0) return;
+
+  const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+  const title = `${actor?.name ?? '有人'} 将项目「${workspaceName}」阶段推进为「${toStage}」`;
+  const body =
+    toStage === '关闭'
+      ? `阶段：${fromStage} → ${toStage}。项目进入只读归档，如需恢复请联系管理员先流转阶段。`
+      : `阶段：${fromStage} → ${toStage}`;
+
+  await prisma.notification
+    .createMany({
+      data: recipientIds.map((userId) => ({
+        userId,
+        workspaceId,
+        type: 'system',
+        title,
+        body,
+      })),
+    })
+    .catch((e) => console.error('[notifyWorkspaceStageChanged] 写通知失败:', e));
+
+  for (const userId of recipientIds) {
+    emitToUser(userId, 'notification', { type: 'system', title });
+  }
+}
+
+/**
  * P4-2：按收件人的 UserSettings 过滤通知类型。
  * 记录缺失视为开启（默认值），静默失败不影响主流程。
  */

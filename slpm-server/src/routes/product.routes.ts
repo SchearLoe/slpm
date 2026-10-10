@@ -126,7 +126,7 @@ router.get(
     const [product, memberships, versionCount] = await Promise.all([
       prisma.product.findUniqueOrThrow({
         where: { id: req.product!.productId },
-        include: { workspaces: { select: { id: true, name: true, slug: true, createdAt: true } } },
+        include: { workspaces: { select: { id: true, name: true, slug: true, createdAt: true, stage: true } } },
       }),
       prisma.workspaceMember.findMany({
         where: { userId: req.user!.sub, workspaceId: { in: req.product!.workspaceIds } },
@@ -148,6 +148,7 @@ router.get(
           name: w.name,
           slug: w.slug,
           createdAt: w.createdAt,
+          stage: w.stage, // R2.2：项目生命周期阶段
           role: roleByWs.get(w.id) ?? null, // null = 不是我的工作区（别人关联进来的）
         })),
       },
