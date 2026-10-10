@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { springSoft } from '@/lib/motion';
 import { ViewTransition } from '@/components/ui/PageTransition';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
-import { useTasks, useCreateTask, useUpdateWorkspaceStage } from '@/lib/queries';
+import { useTasks, useCreateTask, useUpdateWorkspaceStage, useUpdateWorkspaceProfile, WorkspaceProfileInput } from '@/lib/queries';
 import { useAuth } from '@/context/AuthContext';
 import { WORKSPACE_STAGE, WorkspaceStage } from '@/types';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
@@ -35,6 +35,46 @@ export const ProjectOverviewPage: React.FC = () => {
   const { refreshUser } = useAuth();
   // R2.2：项目生命周期阶段（总览展示 + PM/Admin 流转）
   const stageMut = useUpdateWorkspaceStage();
+  // R2.3：项目档案（合同要素卡片 + PM/Admin 编辑）
+  const profileMut = useUpdateWorkspaceProfile();
+  const canEditProfile = currentRole === 'admin' || currentRole === 'pm';
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileForm, setProfileForm] = useState<Required<Pick<WorkspaceProfileInput, 'clientName' | 'contractNo' | 'projectManager' | 'preSales'>> & { budgetPersonDays: string; planStart: string; planEnd: string }>({
+    clientName: '', contractNo: '', budgetPersonDays: '', planStart: '', planEnd: '', projectManager: '', preSales: '',
+  });
+  const openProfileEditor = () => {
+    const ws = currentWorkspace;
+    setProfileForm({
+      clientName: ws?.clientName ?? '',
+      contractNo: ws?.contractNo ?? '',
+      budgetPersonDays: ws?.budgetPersonDays != null ? String(ws.budgetPersonDays) : '',
+      planStart: ws?.planStart ? new Date(ws.planStart).toISOString().slice(0, 10) : '',
+      planEnd: ws?.planEnd ? new Date(ws.planEnd).toISOString().slice(0, 10) : '',
+      projectManager: ws?.projectManager ?? '',
+      preSales: ws?.preSales ?? '',
+    });
+    setProfileOpen(true);
+  };
+  const saveProfile = async () => {
+    if (!currentWorkspace) return;
+    try {
+      await profileMut.mutateAsync({
+        id: currentWorkspace.id,
+        clientName: profileForm.clientName.trim(),
+        contractNo: profileForm.contractNo.trim(),
+        budgetPersonDays: profileForm.budgetPersonDays ? Number(profileForm.budgetPersonDays) : null,
+        planStart: profileForm.planStart ? new Date(`${profileForm.planStart}T00:00:00`).toISOString() : null,
+        planEnd: profileForm.planEnd ? new Date(`${profileForm.planEnd}T00:00:00`).toISOString() : null,
+        projectManager: profileForm.projectManager.trim(),
+        preSales: profileForm.preSales.trim(),
+      });
+      await refreshUser();
+      setProfileOpen(false);
+      show('项目档案已更新');
+    } catch (err) {
+      show(apiError(err, '保存失败'));
+    }
+  };
   const wsStage = currentWorkspace?.stage ?? '立项';
   const isClosed = wsStage === '关闭';
   const roleCfg = getRoleConfig(currentRole);
@@ -187,6 +227,44 @@ export const ProjectOverviewPage: React.FC = () => {
           </span>
         </div>
       )}
+
+      {/* R2.3：项目档案（合同要素；PM/Admin 可编辑） */}
+      {(() => {
+        const hasProfile = !!(currentWorkspace?.clientName || currentWorkspace?.contractNo || currentWorkspace?.budgetPersonDays || currentWorkspace?.projectManager);
+        if (!hasProfile && !canEditProfile) return null; // 无档案且不可编辑 → 不占版面
+        const items: { label: string; value: string }[] = [];
+        if (currentWorkspace?.clientName) items.push({ label: '客户', value: currentWorkspace.clientName });
+        if (currentWorkspace?.contractNo) items.push({ label: '合同编号', value: currentWorkspace.contractNo });
+        if (currentWorkspace?.budgetPersonDays != null) items.push({ label: '预算', value: `${currentWorkspace.budgetPersonDays} 人天` });
+        if (currentWorkspace?.planStart) items.push({ label: '计划', value: `${new Date(currentWorkspace.planStart).toLocaleDateString('zh-CN')} ~ ${currentWorkspace?.planEnd ? new Date(currentWorkspace.planEnd).toLocaleDateString('zh-CN') : '—'}` });
+        if (currentWorkspace?.projectManager) items.push({ label: '项目经理', value: currentWorkspace.projectManager });
+        if (currentWorkspace?.preSales) items.push({ label: '售前', value: currentWorkspace.preSales });
+        return (
+          <GlassCard className="p-4 flex items-center gap-3 flex-wrap">
+            <span className="text-[12px] font-bold text-white flex items-center gap-1.5 shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+              项目档案
+            </span>
+            {items.length > 0 ? (
+              items.map((it) => (
+                <span key={it.label} className="text-[11px] text-white/50">
+                  {it.label} <span className="text-white/85 font-medium">{it.value}</span>
+                </span>
+              ))
+            ) : (
+              <span className="text-[11px] text-white/35">尚未填写客户、合同与预算等档案要素</span>
+            )}
+            {canEditProfile && !isClosed && (
+              <button
+                onClick={openProfileEditor}
+                className="ml-auto h-8 px-3 rounded-full liquid-btn-ghost text-[11px] text-white/60 hover:text-white shrink-0"
+              >
+                编辑档案
+              </button>
+            )}
+          </GlassCard>
+        );
+      })()}
 
       <motion.div
         initial={{ opacity: 0, y: 10 }}
@@ -617,6 +695,60 @@ export const ProjectOverviewPage: React.FC = () => {
             <p>共 {selectedModule.count} 项任务，完成率基于当前工作区真实数据。</p>
           </div>
         )}
+      </LiquidModal>
+
+      {/* R2.3：项目档案编辑弹窗（PM/Admin） */}
+      <LiquidModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        title="编辑项目档案"
+        subtitle={currentWorkspace?.name}
+        icon={<ShieldCheck className="w-5 h-5" />}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setProfileOpen(false)} className="h-10 px-4 rounded-full liquid-btn-ghost text-[12px] text-white/60">取消</button>
+            <button
+              onClick={saveProfile}
+              disabled={profileMut.isPending}
+              className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold disabled:opacity-40"
+            >
+              {profileMut.isPending ? '保存中…' : '保存'}
+            </button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] text-white/40 mb-1">客户名称</label>
+            <input value={profileForm.clientName} onChange={(e) => setProfileForm({ ...profileForm, clientName: e.target.value })} placeholder="如 某某市公安厅" className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white" />
+          </div>
+          <div>
+            <label className="block text-[11px] text-white/40 mb-1">合同编号</label>
+            <input value={profileForm.contractNo} onChange={(e) => setProfileForm({ ...profileForm, contractNo: e.target.value })} placeholder="如 HT-2026-001" className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white" />
+          </div>
+          <div>
+            <label className="block text-[11px] text-white/40 mb-1">项目预算（人天）</label>
+            <input type="number" min={0} value={profileForm.budgetPersonDays} onChange={(e) => setProfileForm({ ...profileForm, budgetPersonDays: e.target.value })} placeholder="如 120" className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] text-white/40 mb-1">计划开始</label>
+              <input type="date" value={profileForm.planStart} onChange={(e) => setProfileForm({ ...profileForm, planStart: e.target.value })} className="liquid-input w-full px-3 py-2.5 rounded-xl text-[12px] text-white" />
+            </div>
+            <div>
+              <label className="block text-[11px] text-white/40 mb-1">计划完成</label>
+              <input type="date" value={profileForm.planEnd} onChange={(e) => setProfileForm({ ...profileForm, planEnd: e.target.value })} className="liquid-input w-full px-3 py-2.5 rounded-xl text-[12px] text-white" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] text-white/40 mb-1">项目经理</label>
+            <input value={profileForm.projectManager} onChange={(e) => setProfileForm({ ...profileForm, projectManager: e.target.value })} placeholder="姓名" className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white" />
+          </div>
+          <div>
+            <label className="block text-[11px] text-white/40 mb-1">售前负责人</label>
+            <input value={profileForm.preSales} onChange={(e) => setProfileForm({ ...profileForm, preSales: e.target.value })} placeholder="姓名" className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white" />
+          </div>
+        </div>
       </LiquidModal>
     </div>
   );

@@ -344,6 +344,26 @@ export function useWorkspaceMembers(workspaceId: string | undefined) {
   });
 }
 
+// R2.3：项目档案维护（PM/Admin；合同要素）
+export interface WorkspaceProfileInput {
+  clientName?: string;
+  contractNo?: string;
+  budgetPersonDays?: number | null;
+  planStart?: string | null;
+  planEnd?: string | null;
+  projectManager?: string;
+  preSales?: string;
+}
+
+export function useUpdateWorkspaceProfile() {
+  return useMutation({
+    mutationFn: async ({ id, ...updates }: { id: string } & WorkspaceProfileInput) => {
+      const res = await api.patch<{ workspace: WorkspaceMembership }>(`/workspaces/${id}/profile`, updates);
+      return res.data.workspace;
+    },
+  });
+}
+
 // R2.2：项目生命周期阶段流转（PM/Admin；后端写审计 + 通知成员）。
 // 调用方需自行 refreshUser()（工作区列表来自 AuthContext 的 /auth/me state）并按需失效产品页缓存。
 export function useUpdateWorkspaceStage() {

@@ -92,7 +92,11 @@ function publicUser(u: {
   memberships?: {
     id: string;
     role: string;
-    workspace: { id: string; name: string; slug: string; productId: string | null; stage: string };
+    workspace: {
+      id: string; name: string; slug: string; productId: string | null; stage: string;
+      clientName: string; contractNo: string; budgetPersonDays: number | null;
+      planStart: Date | null; planEnd: Date | null; projectManager: string; preSales: string;
+    };
   }[];
 }) {
   // settings 可能未 include（旧调用方）或为 null（用户先于设置记录创建）
@@ -124,6 +128,14 @@ function publicUser(u: {
       slug: m.workspace.slug,
       productId: m.workspace.productId, // P3：所属产品线（可空）
       stage: m.workspace.stage as '立项' | '招投标' | '合同签订' | '开工' | '开发' | '测试' | '上线' | '初验' | '终验' | '维保' | '关闭',
+      // R2.3：项目档案（合同要素）
+      clientName: m.workspace.clientName,
+      contractNo: m.workspace.contractNo,
+      budgetPersonDays: m.workspace.budgetPersonDays,
+      planStart: m.workspace.planStart,
+      planEnd: m.workspace.planEnd,
+      projectManager: m.workspace.projectManager,
+      preSales: m.workspace.preSales,
       role: m.role as 'admin' | 'pm' | 'dev' | 'qa' | 'po',
     })),
   };
@@ -180,7 +192,7 @@ router.post(
       },
       include: {
         settings: true,
-        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true } } } },
+        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, clientName: true, contractNo: true, budgetPersonDays: true, planStart: true, planEnd: true, projectManager: true, preSales: true } } } },
       },
     });
 
@@ -223,7 +235,7 @@ router.post(
       where: { email },
       include: {
         settings: true,
-        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true } } } },
+        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, clientName: true, contractNo: true, budgetPersonDays: true, planStart: true, planEnd: true, projectManager: true, preSales: true } } } },
       },
     });
     if (!user) throw new ApiError(401, '邮箱或密码错误');
@@ -248,7 +260,7 @@ router.get(
       where: { id: req.user!.sub },
       include: {
         settings: true,
-        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true } } } },
+        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, clientName: true, contractNo: true, budgetPersonDays: true, planStart: true, planEnd: true, projectManager: true, preSales: true } } } },
       },
     });
     if (!user) throw new ApiError(404, '用户不存在');
@@ -284,7 +296,7 @@ router.patch(
       data,
       include: {
         settings: true,
-        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true } } } },
+        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, clientName: true, contractNo: true, budgetPersonDays: true, planStart: true, planEnd: true, projectManager: true, preSales: true } } } },
       },
     });
     res.json({ user: publicUser(user) });
@@ -307,7 +319,7 @@ router.post(
       data: { avatar: avatarPath },
       include: {
         settings: true,
-        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true } } } },
+        memberships: { include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, clientName: true, contractNo: true, budgetPersonDays: true, planStart: true, planEnd: true, projectManager: true, preSales: true } } } },
       },
     });
     res.json({ user: publicUser(user), avatar: avatarPath });

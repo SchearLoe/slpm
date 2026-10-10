@@ -315,17 +315,25 @@ model ProductVersion {
 // ============ 工作区 / 成员（P1-2 多租户 + RBAC） ============
 
 model Workspace {
-  id             String   @id @default(cuid())
-  name           String
-  slug           String   @unique // URL 友好标识（cuid 兜底唯一）
+  id               String    @id @default(cuid())
+  name             String
+  slug             String    @unique // URL 友好标识（cuid 兜底唯一）
   // R2.2：项目生命周期阶段（立项→招投标→合同签订→开工→开发→测试→上线→初验→终验→维保→关闭）。
   // 阶段流转走 PATCH /workspaces/:id/stage（PM/Admin），写审计；「关闭」为只读归档态。
-  stage          String   @default("立项")
-  stageChangedAt DateTime @default(now())
-  stageChangedBy String?
-  stageChanger   User?    @relation("WorkspaceStageChanger", fields: [stageChangedBy], references: [id], onDelete: SetNull)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  stage            String    @default("立项")
+  stageChangedAt   DateTime  @default(now())
+  stageChangedBy   String?
+  stageChanger     User?     @relation("WorkspaceStageChanger", fields: [stageChangedBy], references: [id], onDelete: SetNull)
+  // R2.3：项目档案（合同要素，PM/Admin 维护；总览卡片展示）
+  clientName       String    @default("") // 客户名称
+  contractNo       String    @default("") // 合同编号
+  budgetPersonDays Float? // 项目预算（人天）
+  planStart        DateTime? // 计划开始
+  planEnd          DateTime? // 计划完成
+  projectManager   String    @default("") // 项目经理（姓名文本，档案性质）
+  preSales         String    @default("") // 售前负责人
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   // P3：所属产品线（可选——独立工作区可不归属任何产品）
   productId String?

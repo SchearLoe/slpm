@@ -236,6 +236,7 @@ D:\VibeCode\xmgl\
 | DELETE | `/api/departments/:id` | JWT | 归档部门（软删除，归属保留，system_admin） |
 | GET | `/api/users` | JWT | 用户目录（仅 system_admin，组织架构分配成员用） |
 | PATCH | `/api/workspaces/:id/stage` | JWT+WS | 项目生命周期阶段流转（PM/Admin；关闭态只读，R2.2） |
+| PATCH | `/api/workspaces/:id/profile` | JWT+WS | 项目档案维护（客户/合同/预算/计划起止，PM/Admin，R2.3） |
 
 > JWT = Bearer token · WS = X-Workspace-Id header · PROD = 产品级访问（用户至少是产品下任一项目成员） · admin = 系统管理员 · po/admin = 产品负责人或产品下任一项目 po/admin
 

@@ -30,7 +30,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const memberships = await prisma.workspaceMember.findMany({
       where: { userId: req.user!.sub },
-      include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, stageChangedAt: true } } },
+      include: { workspace: { select: { id: true, name: true, slug: true, productId: true, stage: true, stageChangedAt: true, clientName: true, contractNo: true, budgetPersonDays: true, planStart: true, planEnd: true, projectManager: true, preSales: true } } },
       orderBy: { createdAt: 'asc' },
     });
     const workspaces = memberships.map((m) => ({
@@ -41,6 +41,14 @@ router.get(
       // R2.2：项目生命周期阶段（「关闭」= 只读归档）
       stage: m.workspace.stage,
       stageChangedAt: m.workspace.stageChangedAt,
+      // R2.3：项目档案（合同要素）
+      clientName: m.workspace.clientName,
+      contractNo: m.workspace.contractNo,
+      budgetPersonDays: m.workspace.budgetPersonDays,
+      planStart: m.workspace.planStart,
+      planEnd: m.workspace.planEnd,
+      projectManager: m.workspace.projectManager,
+      preSales: m.workspace.preSales,
       role: m.role as WsRole,
     }));
     res.json({ workspaces });
@@ -206,6 +214,55 @@ router.patch(
     notifyWorkspaceStageChanged(before.id, before.name, before.stage, nextStage, req.user!.sub).catch(() => {});
 
     res.json({ workspace: updated, changed: true });
+  }),
+);
+
+// PATCH /api/workspaces/:id/profile —— R2.3 项目档案（合同要素，PM/Admin）
+// 关闭态工作区由 requireWorkspace 门禁统一拒绝（只读归档）。
+const profileSchema = z.object({
+  clientName: z.string().max(120).optional(),
+  contractNo: z.string().max(120).optional(),
+  budgetPersonDays: z.number().min(0).max(100000).optional().nullable(),
+  planStart: z.string().datetime().optional().nullable(),
+  planEnd: z.string().datetime().optional().nullable(),
+  projectManager: z.string().max(60).optional(),
+  preSales: z.string().max(60).optional(),
+});
+
+router.patch(
+  '/:id/profile',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    if (req.workspace!.role !== 'admin' && req.workspace!.role !== 'pm') {
+      throw new ApiError(403, '仅管理员或项目经理可维护项目档案');
+    }
+    if (req.params.id !== req.workspace!.id) {
+      throw new ApiError(400, '工作区上下文与路由不一致');
+    }
+    const parsed = profileSchema.safeParse(req.body);
+    if (!parsed.success) throw new ApiError(400, '参数校验失败', parsed.error.flatten());
+    const d = parsed.data;
+
+    const data: Record<string, unknown> = {};
+    if (d.clientName !== undefined) data.clientName = d.clientName;
+    if (d.contractNo !== undefined) data.contractNo = d.contractNo;
+    if (d.budgetPersonDays !== undefined) data.budgetPersonDays = d.budgetPersonDays;
+    if (d.planStart !== undefined) data.planStart = d.planStart ? new Date(d.planStart) : null;
+    if (d.planEnd !== undefined) data.planEnd = d.planEnd ? new Date(d.planEnd) : null;
+    if (d.projectManager !== undefined) data.projectManager = d.projectManager;
+    if (d.preSales !== undefined) data.preSales = d.preSales;
+
+    const workspace = await prisma.workspace.update({
+      where: { id: req.workspace!.id },
+      data,
+      select: {
+        id: true, stage: true, clientName: true, contractNo: true,
+        budgetPersonDays: true, planStart: true, planEnd: true,
+        projectManager: true, preSales: true,
+      },
+    });
+    res.json({ workspace });
   }),
 );
 

@@ -61,6 +61,14 @@ export interface WorkspaceMembership {
   // R2.2：项目生命周期阶段（「关闭」= 只读归档）
   stage?: WorkspaceStage;
   stageChangedAt?: string | null;
+  // R2.3：项目档案（合同要素）
+  clientName?: string;
+  contractNo?: string;
+  budgetPersonDays?: number | null;
+  planStart?: string | null;
+  planEnd?: string | null;
+  projectManager?: string;
+  preSales?: string;
 }
 
 export interface WorkspaceMember {
