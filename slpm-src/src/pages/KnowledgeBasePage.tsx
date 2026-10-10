@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Search, Folder, FileText, Star, ChevronRight, Plus, Share2, Bookmark, Pencil, Trash2 } from 'lucide-react';
+import { BookOpen, Search, Folder, FileText, Star, ChevronRight, Plus, Share2, Bookmark, Pencil, Trash2, ArchiveRestore } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidModal } from '@/components/ui/LiquidModal';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
@@ -9,9 +9,10 @@ import { QueryError } from '@/components/QueryError';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/components/ui/Toast';
-import { useArticles, useCreateArticle, useUpdateArticle, useDeleteArticle, useToggleArticleStar } from '@/lib/queries';
+import { useArticles, useCreateArticle, useUpdateArticle, useDeleteArticle, useToggleArticleStar, useArticleTrash, useRestoreArticle, usePurgeArticle } from '@/lib/queries';
 import { apiError } from '@/lib/api';
 import { ArticleCategory, KnowledgeArticle } from '@/types';
+import { useApp } from '@/context/AppContext';
 
 // P6-E6：从 markdown 正文提取标题（h1-h3）作为目录
 function extractToc(body: string): { level: number; text: string }[] {
@@ -47,9 +48,17 @@ export const KnowledgeBasePage: React.FC = () => {
     category: 'UI/UX 规范',
     body: '',
   });
-  // P10-4：编辑 / 删除
+  // P10-4：编辑 / 删除（R2.0：删除 = 移入回收站）
   const [editArticle, setEditArticle] = useState<KnowledgeArticle | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KnowledgeArticle | null>(null);
+  // R2.0：回收站（查看/恢复/彻底删除）
+  const trashQ = useArticleTrash();
+  const restoreArticle = useRestoreArticle();
+  const purgeArticle = usePurgeArticle();
+  const [showTrash, setShowTrash] = useState(false);
+  const [pendingPurge, setPendingPurge] = useState<KnowledgeArticle | null>(null);
+  const { currentRole } = useApp();
+  const canPurge = currentRole === 'admin' || currentRole === 'pm';
 
   // 分类文件夹（与后端 CATEGORIES 对齐）
   const folders: { name: ArticleCategory; label: string; color: string; match: (c: ArticleCategory) => boolean }[] = [
@@ -140,6 +149,18 @@ export const KnowledgeBasePage: React.FC = () => {
               className="liquid-pill w-full h-10 pl-9 pr-4 text-[12px] text-white placeholder:text-white/30 bg-transparent outline-none"
             />
           </div>
+          {/* R2.0：回收站入口 */}
+          <button
+            onClick={() => setShowTrash(true)}
+            className="h-10 px-3.5 rounded-full liquid-pill text-[12px] text-white/55 hover:text-white flex items-center gap-1.5 whitespace-nowrap"
+            title="回收站（删除的文章可在此恢复）"
+          >
+            <ArchiveRestore className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">回收站</span>
+            {(trashQ.data?.length ?? 0) > 0 && (
+              <span className="px-1.5 py-0 rounded-full text-[9px] font-mono bg-white/10 text-white/70">{trashQ.data!.length}</span>
+            )}
+          </button>
           <button onClick={() => setCreateOpen(true)} className="h-10 px-3.5 rounded-full liquid-btn-primary text-[12px] font-bold flex items-center gap-1.5 whitespace-nowrap">
             <Plus className="w-3.5 h-3.5" /> 发布文章
           </button>
@@ -383,7 +404,7 @@ export const KnowledgeBasePage: React.FC = () => {
         )}
       </LiquidModal>
 
-      {/* P10-4：删除文章二次确认 */}
+      {/* P10-4：删除文章二次确认（R2.0：移入回收站语义） */}
       <ConfirmDialog
         open={!!pendingDelete}
         onClose={() => setPendingDelete(null)}
@@ -394,15 +415,96 @@ export const KnowledgeBasePage: React.FC = () => {
           try {
             await deleteArticleMut.mutateAsync(target.id);
             setOpenArticle(null);
-            show('文章已删除');
+            show('已移入回收站，可在回收站中恢复或彻底删除');
           } catch (err) {
             show(apiError(err, '删除失败'));
           }
         }}
         variant="danger"
         title="删除这篇知识库文章？"
-        description={`「${pendingDelete?.title ?? ''}」将被永久删除，该操作不可恢复。`}
-        confirmText="确认删除"
+        description={`「${pendingDelete?.title ?? ''}」将移入回收站，可在回收站中恢复；彻底删除后才不可恢复。`}
+        confirmText="移入回收站"
+      />
+
+      {/* R2.0：回收站（恢复 / 彻底删除） */}
+      <LiquidModal
+        open={showTrash}
+        onClose={() => setShowTrash(false)}
+        title="知识库回收站"
+        subtitle="已删除的文章在此保留，可恢复或彻底删除"
+        icon={<ArchiveRestore className="w-5 h-5" />}
+        footer={
+          <div className="flex justify-end">
+            <button onClick={() => setShowTrash(false)} className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold">关闭</button>
+          </div>
+        }
+      >
+        <div className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5">
+          {trashQ.isLoading ? (
+            <div className="py-10 text-center text-[12px] text-white/35">加载中…</div>
+          ) : (trashQ.data ?? []).length === 0 ? (
+            <div className="py-10 text-center text-[12px] text-white/35">回收站是空的</div>
+          ) : (
+            (trashQ.data ?? []).map((a) => (
+              <div key={a.id} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                <FileText className="w-4 h-4 text-white/30 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12px] font-medium text-white/80 truncate">{a.title}</div>
+                  <div className="text-[10px] text-white/35 truncate">
+                    {a.category} · 删除于 {a.archivedAt ? new Date(a.archivedAt).toLocaleDateString('zh-CN') : '—'}
+                  </div>
+                </div>
+                <button
+                  onClick={async () => {
+                    try {
+                      await restoreArticle.mutateAsync(a.id);
+                      show('文章已恢复');
+                    } catch (err) {
+                      show(apiError(err, '恢复失败'));
+                    }
+                  }}
+                  disabled={restoreArticle.isPending}
+                  className="shrink-0 h-7 px-3 rounded-full liquid-btn-ghost text-[10px] text-emerald-300/90 flex items-center gap-1 disabled:opacity-40"
+                >
+                  <ArchiveRestore className="w-3 h-3" /> 恢复
+                </button>
+                {canPurge && (
+                  <button
+                    onClick={() => setPendingPurge(a)}
+                    className="shrink-0 h-7 px-3 rounded-full liquid-btn-ghost text-[10px] text-rose-300/80 flex items-center gap-1 hover:text-rose-300"
+                    title="彻底删除（不可恢复）"
+                  >
+                    <Trash2 className="w-3 h-3" /> 彻底删除
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+          {!canPurge && (trashQ.data?.length ?? 0) > 0 && (
+            <p className="text-[10px] text-white/30 pt-1">彻底删除需管理员/项目经理权限</p>
+          )}
+        </div>
+      </LiquidModal>
+
+      {/* R2.0：彻底删除二次确认 */}
+      <ConfirmDialog
+        open={!!pendingPurge}
+        onClose={() => setPendingPurge(null)}
+        onConfirm={async () => {
+          const target = pendingPurge;
+          setPendingPurge(null);
+          if (!target) return;
+          try {
+            await purgeArticle.mutateAsync(target.id);
+            show('文章已彻底删除');
+          } catch (err) {
+            show(apiError(err, '彻底删除失败'));
+          }
+        }}
+        variant="danger"
+        title="彻底删除这篇文章？"
+        description={pendingPurge ? `「${pendingPurge.title}」将被永久删除，该操作不可恢复。` : ''}
+        confirmText="彻底删除"
       />
     </div>
   );

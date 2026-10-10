@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   notifyMention: true,
   notifyAssign: true,
   notifyDeadline: true,
+  notifyWatch: true,
 };
 
 // 玻璃模糊强度 → CSS 变量 --blur-liquid 的像素值

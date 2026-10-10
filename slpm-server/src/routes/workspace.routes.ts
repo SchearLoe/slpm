@@ -113,7 +113,7 @@ router.post(
 
 // ============ 成员管理 ============
 
-// GET /api/workspaces/:id/members —— 成员列表
+// GET /api/workspaces/:id/members —— 成员列表（R2.1：附带部门归属）
 router.get(
   '/:id/members',
   requireAuth,
@@ -121,7 +121,17 @@ router.get(
   asyncHandler(async (req, res) => {
     const members = await prisma.workspaceMember.findMany({
       where: { workspaceId: req.workspace!.id },
-      include: { user: { select: { id: true, name: true, avatar: true, email: true } } },
+      include: {
+        user: {
+          select: {
+            id: true, name: true, avatar: true, email: true,
+            departments: {
+              where: { department: { archivedAt: null } },
+              select: { isPrimary: true, department: { select: { id: true, name: true } } },
+            },
+          },
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
     res.json({
@@ -132,6 +142,10 @@ router.get(
         avatar: m.user.avatar,
         email: m.user.email,
         role: m.role as WsRole,
+        // R2.1：部门归属（主属在前；无部门为空数组）
+        departments: m.user.departments
+          .sort((a, b) => (a.isPrimary === b.isPrimary ? 0 : a.isPrimary ? -1 : 1))
+          .map((d) => ({ id: d.department.id, name: d.department.name, isPrimary: d.isPrimary })),
       })),
     });
   }),

@@ -4,6 +4,110 @@
 
 ---
 
+## 2026-10-10
+
+### R2.1：组织架构 —— 部门/分组 + 部门主管工时可见性
+
+按《功能演进计划.md》R2 主线推进 R2.1。1 个数据库迁移（`20261010034018_r21_department`），无新增依赖。
+
+#### 数据模型
+
+- 新增 `Department { name, parentId, leaderId, archivedAt }`（组织级概念，不挂工作区；树形自引用；软删除）+ `UserDepartment { userId, departmentId, isPrimary }`（关联表同时覆盖主属与兼职多部门）。归属记录随部门归档保留，为「工时按当时部门归集」的历史快照留路。
+
+#### 后端
+
+- 新建 `routes/department.routes.ts`：
+  - `GET /api/departments`（在职部门列表，全员可读，前端组树）；`POST`/`PATCH`/`DELETE :id`（system_admin）。
+  - 写接口安全：入口 cuid 白名单、上级部门存在性校验、**防环**（沿祖先链上行判定）、成员 id 批量存在性校验；`memberIds` 全量替换走集合差量（deleteMany notIn + createMany skipDuplicates）同事务；归档为软删除并写审计（`department_create/update/archive`）。
+- 新建 `routes/users.routes.ts`：`GET /api/users` 用户目录（仅 system_admin，含各用户在职部门），组织架构分配成员的选择器数据源。
+- `GET /api/workspaces/:id/members` 返回值新增 `departments`（在职归属，主属在前）——协作页徽标、选择器分组、成员检索的数据源。
+- **部门主管工时可见性**（R2.1 里程碑）：`GET /api/timelogs?userId=` 的「非管理角色只能看自己」限制放开一档 —— 部门主管（`Department.leaderId`，在职部门）可查看本部门成员的工时明细；移出部门立即失效。汇总接口本就全员可见，主管自此可下钻明细。
+
+#### 前端
+
+- **设置中心新增「组织架构」页签**：部门树展示（缩进层级 + 主管徽标 + 成员头像组 + 人数）；system_admin 可新建根部门/子部门、编辑（名称/上级/主管/成员勾选列表，支持姓名邮箱搜索）、归档（二次确认，成员归属保留）；非管理员只读并提示联系管理员。
+- **团队协作页**：新增部门筛选 pill（`全部部门` + 各部门人数）；成员卡新增主属部门徽标（多部门悬停展示全部）；部门下无成员时给空态引导。
+- **负责人选择器按部门分组**：`LiquidSelect` 支持选项 `group` 字段（未分组排在最前，组头不可点）；新建任务/编辑任务/智能详情改派三处共用 `lib/memberOptions.ts`，按成员主属部门聚类。
+- types/queries：`Department`/`DirectoryUser` 类型与 `useDepartments`/`useCreateDepartment`/`useUpdateDepartment`/`useDeleteDepartment`/`useDirectoryUsers`。
+
+#### E2E 基建：认证限流与随机抖动根治
+
+- **根因**：认证接口 `authLimiter`（10 次/分/IP）与通用 `apiLimiter`（300 次/分/IP）在全量回归中被打爆 —— 实测一轮触发 15 次 429（GET /tasks、POST /tasks 等业务请求），造成与限流无关的用例随机失败（失败者每轮轮换、单跑必过）。
+- **修复**：
+  - 新建 `e2e/helpers/auth.ts`：token 持久化到磁盘（`e2e/.auth-cache.json`，已 gitignore），跨 spec 文件复用；`/auth/me` 不限流，复用前先校验有效性。全运行期每个账号至多登录一次。
+  - r1 / smoke / full-sweep / r2 的 UI 注册用例改为共享账号模式（首个用例 UI 注册并缓存 token，其余注入复用）；r2.1 管理员账号固定邮箱，重跑直接复用。
+  - `apiLimiter` 300 → 1000/分/IP：数据密集页（看板/总览每次进页聚合十几个接口）正常快速切页即可触顶 300，对自托管团队工具 1000 仍是有效的滥用防护线；`authLimiter` 维持 10/分 不变（爆破防护不动摇）。
+  - 限流器触发时打点日志（`[rateLimit]`），运维/E2E 可定位。
+  - `playwright.config.ts` retries 0 → 1（兜底环境抖动；真回归两轮同处失败不会被掩盖）。
+
+#### 验证
+
+- API 冒烟 `slpm-server/scripts/r21-smoke.mjs` **23/23 通过**（写权限、防环、成员接口归属、主管可见性开/关、软删与悬挂父级）。
+- E2E 新增 `e2e/r21.spec.ts` 3 用例（设置页部门树管理全流程、协作页徽标+筛选、选择器分组）；**全量 35 用例（smoke 3 + full-sweep 15 + r1 7 + r2 7 + r21 3）连续两轮通过，单轮 2.8 分钟、零重试**。
+- 前后端 `tsc --noEmit` 零错误；生产构建通过。
+
+---
+
+### R2.0：快赢三件 —— 任务关注 + 文件/知识库回收站 + 工作日历
+
+按《功能演进计划.md》R2 版本计划推进快赢件（R2.0），激活 `TaskWatcher` 死模型、补齐文件/知识库与任务侧对称的软删能力、落地工作日历。1 个数据库迁移，无新增依赖。
+
+#### 数据模型（迁移 `20261010020805_r2_watcher_trash_holiday`）
+
+- `UserSettings.notifyWatch`（关注动态偏好，默认开）
+- `FileRecord` / `KnowledgeArticle` 新增 `archivedAt + archivedBy`（回收站软删除；彻底删除才清资源）
+- 新增 `Holiday` 表（date 存 `VARCHAR(10)` 本地日历日字符串，同 TimeLog 规避时区漂移；workspaceId 可空=全局假期）
+
+#### R2.0.1 任务关注（激活 TaskWatcher）
+
+**后端**（`task.routes.ts` + `notify.ts`）
+- `POST /tasks/:id/watch` / `DELETE /tasks/:id/watch`（upsert 幂等，写活动流「关注了任务/取消了关注」）
+- 自动关注：创建者+被指派人建任务时默认关注；改派后新负责人自动关注
+- 通知链路 `notifyWatchers()`：状态/阶段/优先级/截止日变更、完成任务、评论 → 通知全部关注者（type=`watch`，正文带 `[T-x]` 编号）；被 @ 者只收 mention 不重复打扰；按收件人 `notifyWatch` 偏好过滤 + WebSocket 实时推送
+- 列表/详情/创建响应均返回 `watchers`（创建响应重查一次，前端乐观缓存依赖）
+
+**前端**
+- 任务详情面板新增关注按钮（关注态 emerald 高亮）+「关注者」头像组（自己的头像描边）
+- 看板新增「我关注的」筛选页签（客户端按 watchers 过滤）
+- 通知弹窗新增「关注动态」类型（sky 配色 + Eye 图标 + 类型筛选）；设置页通知偏好新增「关注动态」开关；`/auth/me` 与 GET/PUT /settings 全链路携带 notifyWatch
+
+#### R2.0.2 文件/知识库回收站
+
+**后端**（`file.routes.ts` / `article.routes.ts`）
+- `DELETE /files/:id`、`DELETE /articles/:id` 改软删除（写 `archivedAt/archivedBy`，文件审计 `file_trash`）；回收站内文件不再出现在主列表，同名重传建新记录（不再误归档版本）
+- `POST /:id/restore` 恢复（文章限作者或 admin/pm，审计 `file_restore`）
+- `DELETE /:id/purge` 彻底删除：仅 admin/pm；文件连带清理全部版本磁盘文件（路径白名单校验收敛在 `lib/fileCleanup.ts`，cuid 入口校验 + basename 白名单 + resolve 包含性三重防护），审计 `file_purge` / `article_purge`
+- 列表支持 `?trash=true` 查回收站；知识库回收站内文章详情 404（不可达）
+
+**前端**
+- 文件页/知识库页新增「回收站」入口（带数量角标）→ 弹窗内恢复/彻底删除（彻底删除仅 admin/pm 可见，二次确认）
+- 删除确认弹窗改为「移入回收站」语义，与任务回收站文案对齐
+
+#### R2.0.3 工作日历（跳过节假日）
+
+**后端**（新建 `routes/holiday.routes.ts`）
+- `GET /api/holidays`（全局 + 当前工作区，日期升序）；`POST`（工作区行 admin/pm、全局行 system_admin，同 `(workspaceId, date)` 幂等覆盖，日期格式白名单）；`DELETE /:id`（行归属判权）
+- 路由入口 cuid 白名单校验（同 purge 模式，过 Mimosa 门禁）
+
+**前端**
+- 新增 `lib/workday.ts`：`isWorkday / shiftWorkdays / workdaysBetween`（周末 + 节假日口径，400 步进保护）
+- 甘特图接入：拖拽平移 N 格 = N 个**工作日**（预览与落库同口径，落点跳过周末/节假日）；任务条 tooltip 展示「N 个工作日」；表头注明工作日口径
+- 设置中心新增「工作日历」页签：添加节假日（日期 + 名称 + 可选全局[仅 system_admin]）、按年倒序列表（全局/工作区徽标）、删除；admin/pm 可管理，其他角色只读
+
+#### 附带修复
+
+- 评论关注通知原来误包在 `if (mentions.length > 0)` 内 —— 无 @ 评论不通知关注者；已改为全部评论通知（被 @ 者去重）
+- 关注按钮点击后详情面板不刷新 —— `selectedTask` 是独立缓存副本，就地更新修复
+
+#### 验证
+
+- API 冒烟 `slpm-server/scripts/r2-smoke.mjs` **41/41 通过**（自动关注、幂等关注、状态/评论动态通知、被 @ 去重、取关停推、改派自动关注、文件/文章软删→恢复→彻底删除全链路、彻底删除后下载 404、节假日权限/幂等覆盖/格式校验、notifyWatch 偏好读写）
+- E2E 新增 `e2e/r2.spec.ts` 7 用例（关注按钮态、我关注的筛选、跨角色关注动态通知、文件回收站恢复、知识库回收站恢复、节假日维护、甘特工作日 tooltip）；**全量 32 用例（smoke 3 + full-sweep 15 + r1 7 + r2 7）通过**
+- 前后端 `tsc --noEmit` 零错误；生产构建通过
+- 注：全量回归曾出现「每分钟 10 次认证限流」导致的随机注册失败 —— r2 用例已改为单账号共享（API 注册 1 次 + token 缓存复用），降低认证调用密度
+
+---
+
 ## 2026-09-08
 
 ### R1：执行层补全 —— 工时闭环 + 任务编号 + 指派体验 + 甘特增强

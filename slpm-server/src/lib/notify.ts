@@ -134,14 +134,79 @@ export async function notifyAssignment(
 }
 
 /**
+ * R2.0：关注动态 —— 给任务的所有关注者发通知（状态变更/评论等）。
+ *
+ * 与 mention/assign 的差异：收件人是「主动订阅者」，通过 TaskWatcher 反查；
+ * excludeUserIds 用于去重 —— 已经由更具体的通道通知过的人（如被 @ 者、新负责人）不再重复打扰。
+ *
+ * @param taskId
+ * @param workspaceId
+ * @param actorId        操作者（不给其本人发）
+ * @param title          通知标题（如「张三 更新了任务」）
+ * @param body           正文摘要（如变更详情 / 评论片段）
+ * @param excludeUserIds 额外排除的收件人（已被其他通道通知）
+ */
+export async function notifyWatchers(
+  taskId: string,
+  workspaceId: string,
+  actorId: string,
+  title: string,
+  body?: string,
+  excludeUserIds: string[] = [],
+): Promise<void> {
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { number: true, title: true },
+  });
+  if (!task) return;
+
+  const watchers = await prisma.taskWatcher.findMany({
+    where: { taskId },
+    select: { userId: true },
+  });
+
+  const excluded = new Set([actorId, ...excludeUserIds]);
+  const recipientIds = watchers.map((w) => w.userId).filter((uid) => !excluded.has(uid));
+  if (recipientIds.length === 0) return;
+
+  // R2.0：按收件人「关注动态」偏好过滤
+  const enabledIds = await filterBySetting(recipientIds, 'notifyWatch');
+  if (enabledIds.length === 0) return;
+
+  // 通知正文统一带业务编号（R1.3 惯例）
+  const taskLabel = task.number ? `[T-${task.number}] ${task.title}` : task.title;
+  const fullTitle = `${title} · ${taskLabel}`;
+
+  await prisma.notification
+    .createMany({
+      data: enabledIds.map((userId) => ({
+        userId,
+        workspaceId,
+        type: 'watch',
+        title: fullTitle,
+        body: body?.slice(0, 200),
+        taskId,
+      })),
+    })
+    .catch((e) => console.error('[notifyWatchers] 写通知失败:', e));
+
+  for (const userId of enabledIds) {
+    emitToUser(userId, 'notification', { type: 'watch', taskId, title: fullTitle });
+  }
+}
+
+/**
  * P4-2：按收件人的 UserSettings 过滤通知类型。
  * 记录缺失视为开启（默认值），静默失败不影响主流程。
  */
-async function filterBySetting(userIds: string[], field: 'notifyMention' | 'notifyAssign' | 'notifyDeadline'): Promise<string[]> {
+async function filterBySetting(
+  userIds: string[],
+  field: 'notifyMention' | 'notifyAssign' | 'notifyDeadline' | 'notifyWatch',
+): Promise<string[]> {
   try {
     const settings = await prisma.userSettings.findMany({
       where: { userId: { in: userIds } },
-      select: { userId: true, notifyMention: true, notifyAssign: true, notifyDeadline: true },
+      select: { userId: true, notifyMention: true, notifyAssign: true, notifyDeadline: true, notifyWatch: true },
     });
     const disabled = new Set(settings.filter((s) => s[field] === false).map((s) => s.userId));
     return userIds.filter((uid) => !disabled.has(uid));

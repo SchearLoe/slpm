@@ -32,8 +32,9 @@ export const TaskGroupList: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   // P2-1：默认筛选按角色
   const roleCfg = getRoleConfig(currentRole);
-  const [activeFilterTab, setActiveFilterTab] = useState<'all' | 'assigned' | 'participated' | 'phase-qa' | 'recycle'>(
-    (searchParams.get('tab') as 'all' | 'assigned' | 'participated' | 'phase-qa' | 'recycle') || roleCfg.defaultTaskFilter,
+  // R2.0：新增 watched（我关注的）页签
+  const [activeFilterTab, setActiveFilterTab] = useState<'all' | 'assigned' | 'participated' | 'watched' | 'phase-qa' | 'recycle'>(
+    (searchParams.get('tab') as 'all' | 'assigned' | 'participated' | 'watched' | 'phase-qa' | 'recycle') || roleCfg.defaultTaskFilter,
   );
   const isRecycleView = activeFilterTab === 'recycle';
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all');
@@ -95,6 +96,8 @@ export const TaskGroupList: React.FC = () => {
     if (tagFilter !== 'all' && !(t.tags ?? []).includes(tagFilter)) return false;
     if (activeFilterTab === 'assigned' && t.assigneeId !== user?.id) return false;
     if (activeFilterTab === 'participated' && t.assigneeId === user?.id) return false;
+    // R2.0：我关注的（创建者/被指派人自动关注 + 手动关注）
+    if (activeFilterTab === 'watched' && !(t.watchers ?? []).some((w) => w.user.id === user?.id)) return false;
     if (activeFilterTab === 'phase-qa' && t.phase !== '测试验证') return false;
     return true;
   });
@@ -138,6 +141,7 @@ export const TaskGroupList: React.FC = () => {
     { id: 'all' as const, label: '全部任务' },
     { id: 'assigned' as const, label: '我负责的' },
     { id: 'participated' as const, label: '我参与的' },
+    { id: 'watched' as const, label: '我关注的' }, // R2.0
     { id: 'phase-qa' as const, label: '测试验证' },
     { id: 'recycle' as const, label: '回收站' },
   ];

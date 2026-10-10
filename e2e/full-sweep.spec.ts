@@ -1,4 +1,5 @@
 import { test, expect, Page, APIRequestContext } from '@playwright/test';
+import { cacheToken, cachedLogin, cachedToken } from './helpers/auth';
 
 /**
  * SLPM 全功能遍历（回归）测试。
@@ -35,16 +36,22 @@ async function login(page: Page, email: string, password = ROLE_PASSWORD) {
 }
 
 // 缓存 token，避免每个用例都走登录接口触发认证限流（10 次/分钟/IP）
-const tokenCache = new Map<string, string>();
+
+// R2.1 限流优化：认证接口每分钟 10 次。本文件的 UI 注册用例共用一个账号 ——
+// 首个用例走真实 UI 注册并缓存 token，后续用例注入复用。
+const SW_SHARED_EMAIL = `fsw_${Date.now().toString(36)}@test.local`;
+async function loginShared(page: Page, request: APIRequestContext) {
+  if (!cachedToken(SW_SHARED_EMAIL)) {
+    await register(page, SW_SHARED_EMAIL, '全量共用用户');
+    const token = await page.evaluate(() => localStorage.getItem('slpm_token'));
+    if (token) cacheToken(SW_SHARED_EMAIL, token);
+    return;
+  }
+  await loginFast(page, request, SW_SHARED_EMAIL, PASSWORD);
+}
 
 async function loginFast(page: Page, request: APIRequestContext, email: string, password = ROLE_PASSWORD) {
-  let token = tokenCache.get(email);
-  if (!token) {
-    const res = await request.post('http://localhost:8080/api/auth/login', { data: { email, password } });
-    if (!res.ok()) throw new Error(`login failed: ${res.status()}`);
-    token = (await res.json()).token;
-    tokenCache.set(email, token);
-  }
+  const token = await cachedLogin(request, email, password);
   await page.goto('/login');
   await page.evaluate((t) => localStorage.setItem('slpm_token', t), token);
   await page.goto('/tasks');
@@ -75,8 +82,7 @@ test.describe('登录页', () => {
 
 test.describe('全局交互', () => {
   test('⌘K 命令面板 + N 新建任务快捷键', async ({ page, request }) => {
-    const email = unique('kb');
-    await register(page, email, '快捷键测试');
+    await loginShared(page, request);
     await page.goto('/tasks');
     await page.getByRole('button', { name: '新增任务' }).waitFor();
 
@@ -92,8 +98,7 @@ test.describe('全局交互', () => {
   });
 
   test('亮色模式切换并持久化', async ({ page, request }) => {
-    const email = unique('theme');
-    await register(page, email, '主题测试');
+    await loginShared(page, request);
     await page.goto('/tasks');
     await page.getByRole('button', { name: '切换到亮色模式', exact: true }).click();
     await page.waitForTimeout(1500);
@@ -229,7 +234,8 @@ test.describe('知识库', () => {
     const reopen = page.getByRole('dialog', { name: new RegExp(`${title} 改`) });
     await reopen.getByRole('button', { name: '删除' }).first().click();
     const confirm = page.getByRole('dialog').last();
-    await confirm.getByRole('button', { name: /删除|确认/ }).last().click();
+    // R2.0：删除语义改为「移入回收站」（可恢复），回收站外的列表不再展示该文章
+    await confirm.getByRole('button', { name: '移入回收站' }).click();
     await expect(page.locator('body')).not.toContainText(`${title} 改`);
   });
 });

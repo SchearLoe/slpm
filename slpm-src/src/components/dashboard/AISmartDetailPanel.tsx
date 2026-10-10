@@ -14,6 +14,8 @@ import {
   Send,
   Trash2,
   Pencil,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
@@ -24,8 +26,9 @@ import { Avatar } from '@/components/ui/Avatar';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { TaskChecklist } from '@/components/dashboard/TaskChecklist';
 import { TimeLogPanel } from '@/components/dashboard/TimeLogPanel';
-import { useCompleteTask, useUpdateTask, useArchiveTask, useComments, useCreateComment, useUpdateComment, useDeleteComment, useTaskActivity, useWorkspaceMembers, streamAiSuggest } from '@/lib/queries';
+import { useCompleteTask, useUpdateTask, useArchiveTask, useComments, useCreateComment, useUpdateComment, useDeleteComment, useTaskActivity, useWorkspaceMembers, useToggleWatch, streamAiSuggest } from '@/lib/queries';
 import { apiError } from '@/lib/api';
+import { memberSelectOptions } from '@/lib/memberOptions';
 import confetti from 'canvas-confetti';
 
 // P1-1：相对时间（如「3 分钟前」「昨天」），无新依赖
@@ -63,6 +66,8 @@ export const AISmartDetailPanel: React.FC = () => {
   const completeTask = useCompleteTask();
   const updateTask = useUpdateTask();
   const archiveTask = useArchiveTask();
+  // R2.0：任务关注/取关（创建者与被指派人默认关注，关注者收状态/评论动态）
+  const toggleWatch = useToggleWatch();
   // R1.2：改派下拉的工作区成员列表
   const membersQ = useWorkspaceMembers(currentWorkspace?.id);
   // P1-1：评论 / 活动流（task 可能 undefined，hooks 内部用 enabled 守卫）
@@ -93,6 +98,9 @@ export const AISmartDetailPanel: React.FC = () => {
       </div>
     );
   }
+
+  // R2.0：当前用户是否已关注（创建者/被指派人默认关注，创建时后端自动写入）
+  const watched = task.watchers?.some((w) => w.user.id === user?.id) ?? false;
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -164,18 +172,43 @@ export const AISmartDetailPanel: React.FC = () => {
                   <Sparkles className="w-4 h-4 text-emerald-300" />
                   <h3 className="text-[13px] font-bold text-white tracking-wide">智能详情</h3>
                 </div>
-                <button
-                  onClick={() => {
-                    // P9-UX3：原按钮只 flash 假提示（"已聚焦搜索"）。改为真实有用——复制任务深链
-                    const url = `${window.location.origin}/tasks/${task.id}`;
-                    navigator.clipboard?.writeText(url);
-                    flash('任务链接已复制，可分享给同事');
-                  }}
-                  className="liquid-btn-ghost w-8 h-8 rounded-full flex items-center justify-center text-white/40 hover:text-white"
-                  title="复制任务链接"
-                >
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1">
+                  {/* R2.0：关注/取关（关注者收任务状态与评论动态） */}
+                  <button
+                    onClick={() =>
+                      toggleWatch.mutate(
+                        { taskId: task.id, watched: !watched },
+                        {
+                          // selectedTask 是独立副本，缓存更新不会同步它 —— 就地更新让按钮立即反映新状态
+                          onSuccess: (d) => {
+                            setSelectedTask({ ...task, watchers: d.watchers.map((user) => ({ user })) });
+                            flash(d.watched ? '已关注，任务动态将通知你' : '已取消关注');
+                          },
+                          onError: (err) => flash(apiError(err, '操作失败')),
+                        },
+                      )
+                    }
+                    disabled={toggleWatch.isPending}
+                    className={`liquid-btn-ghost w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-40 ${
+                      watched ? 'text-emerald-300' : 'text-white/40 hover:text-white'
+                    }`}
+                    title={watched ? '取消关注' : '关注任务（动态通知）'}
+                  >
+                    {watched ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    onClick={() => {
+                      // P9-UX3：原按钮只 flash 假提示（"已聚焦搜索"）。改为真实有用——复制任务深链
+                      const url = `${window.location.origin}/tasks/${task.id}`;
+                      navigator.clipboard?.writeText(url);
+                      flash('任务链接已复制，可分享给同事');
+                    }}
+                    className="liquid-btn-ghost w-8 h-8 rounded-full flex items-center justify-center text-white/40 hover:text-white"
+                    title="复制任务链接"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="mt-4 space-y-3">
@@ -215,10 +248,7 @@ export const AISmartDetailPanel: React.FC = () => {
                         );
                       }}
                       aria-label="改派负责人"
-                      options={membersQ.data.map((m) => ({
-                        value: m.userId,
-                        label: `${m.name}${m.userId === user?.id ? '（我）' : ''}`,
-                      }))}
+                      options={memberSelectOptions(membersQ.data ?? [], user?.id)}
                     />
                   ) : (
                     <span className="flex items-center gap-2">
@@ -253,6 +283,21 @@ export const AISmartDetailPanel: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     {task.status}
                   </span>
+                </Meta>
+                {/* R2.0：关注者（创建者/被指派人自动关注；点关注按钮加入） */}
+                <Meta label="关注者">
+                  {(task.watchers?.length ?? 0) > 0 ? (
+                    <span className="flex items-center gap-1" title={(task.watchers ?? []).map((w) => w.user.name).join('、')}>
+                      {(task.watchers ?? []).slice(0, 4).map((w) => (
+                        <Avatar key={w.user.id} avatar={w.user.avatar} name={w.user.name} size="xs" className={w.user.id === user?.id ? 'ring-1 ring-emerald-400/60 rounded-full' : ''} />
+                      ))}
+                      {(task.watchers?.length ?? 0) > 4 && (
+                        <span className="text-[10px] text-white/35">+{task.watchers!.length - 4}</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-white/30">暂无</span>
+                  )}
                 </Meta>
                 <Meta label="优先级">
                   <span className="flex items-center gap-1.5 text-rose-300 font-medium">

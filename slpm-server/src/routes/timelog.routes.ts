@@ -127,9 +127,18 @@ router.post(
   }),
 );
 
+/** R2.1：当前用户担任主管的部门成员 id 集合（部门主管可看本部门成员工时） */
+async function ledDepartmentMemberIds(userId: string): Promise<Set<string>> {
+  const led = await prisma.department.findMany({
+    where: { leaderId: userId, archivedAt: null },
+    select: { members: { select: { userId: true } } },
+  });
+  return new Set(led.flatMap((d) => d.members.map((m) => m.userId)));
+}
+
 // ---- GET /api/timelogs?taskId= | month= | userId= ----
 // taskId 查询：任务详情面板用，全体成员可看（工时透明）；
-// 无 taskId 的列表/统计：非 PM/Admin 强制只看自己。
+// 无 taskId 的列表/统计：非 PM/Admin 强制只看自己（R2.1：部门主管可看本部门成员）。
 router.get(
   '/',
   requireAuth,
@@ -147,11 +156,14 @@ router.get(
     if (month) assertMonth(month);
 
     const isManager = req.workspace!.role === 'admin' || req.workspace!.role === 'pm';
+    const ledMembers = await ledDepartmentMemberIds(req.user!.sub);
     const where: Record<string, unknown> = { workspaceId: req.workspace!.id };
     if (taskId) where.taskId = taskId;
     if (month) where.date = { startsWith: month };
     if (userId) {
-      if (!isManager && userId !== req.user!.sub) throw new ApiError(403, '只能查看自己的工时明细');
+      if (!isManager && userId !== req.user!.sub && !ledMembers.has(userId)) {
+        throw new ApiError(403, '只能查看自己的工时明细（部门主管可查看本部门成员）');
+      }
       where.userId = userId;
     } else if (!taskId && !isManager) {
       where.userId = req.user!.sub; // 非管理角色缺省只看自己

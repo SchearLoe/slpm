@@ -9,6 +9,8 @@ import { asyncHandler, requireAuth } from '../middleware/auth.js';
 import { requireWorkspace } from '../middleware/workspace.js';
 import { ApiError } from '../middleware/error.js';
 import { env } from '../config/env.js';
+import { writeAudit } from '../lib/audit.js';
+import { purgeFileRecord } from '../lib/fileCleanup.js';
 import { FILE_UPLOAD, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '../lib/constants.js';
 
 /**
@@ -64,7 +66,7 @@ const upload = multer({
   limits: { fileSize: FILE_UPLOAD.maxBytes }, // 20MB
 });
 
-// ---- GET /api/files ---- 工作区文件列表（P5-1：分页，?page=&pageSize=）
+// ---- GET /api/files ---- 工作区文件列表（P5-1：分页；R2.0：?trash=true 查回收站）
 const listFilesSchema = z.object({
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).optional().default(DEFAULT_PAGE_SIZE),
@@ -78,17 +80,24 @@ router.get(
     if (!parsed.success) throw new ApiError(400, '查询参数错误', parsed.error.flatten());
     const { page, pageSize } = parsed.data;
 
+    // R2.0：软删除 —— 默认只看回收站外；trash=true 只看回收站内
+    const inTrash = req.query.trash === 'true';
+    const where = {
+      workspaceId: req.workspace!.id,
+      ...(inTrash ? { archivedAt: { not: null } } : { archivedAt: null }),
+    };
+
     const [files, total] = await Promise.all([
       prisma.fileRecord.findMany({
-        where: { workspaceId: req.workspace!.id },
-        orderBy: { createdAt: 'desc' },
+        where,
+        orderBy: inTrash ? { archivedAt: 'desc' } : { createdAt: 'desc' },
         take: pageSize,
         skip: (page - 1) * pageSize,
         include: {
           uploader: { select: { id: true, name: true, avatar: true } },
         },
       }),
-      prisma.fileRecord.count({ where: { workspaceId: req.workspace!.id } }),
+      prisma.fileRecord.count({ where }),
     ]);
     res.json({ files, total, page, pageSize, hasMore: page * pageSize < total });
   }),
@@ -119,12 +128,13 @@ router.post(
     // P7 安全修复：清洗原始文件名（去路径分隔符/控制字符/CRLF，防响应头注入）
     const originalName = sanitizeFileName(file.originalname);
 
-    // P1-6：同名文件自动归档旧版本
+    // P1-6：同名文件自动归档旧版本（R2.0：回收站内的同名记录不算数，重新上传建新记录）
     const existing = await prisma.fileRecord.findFirst({
       where: {
         workspaceId: req.workspace!.id,
         uploaderId: req.user!.sub,
         originalName,
+        archivedAt: null,
       },
     });
 
@@ -252,26 +262,55 @@ router.patch(
   }),
 );
 
-// ---- DELETE /api/files/:id ---- 删除（DB 记录 + 磁盘文件）
+// ---- DELETE /api/files/:id ---- 移入回收站（R2.0：软删除，可恢复；磁盘文件保留）----
 router.delete(
   '/:id',
   requireAuth,
   requireWorkspace,
   asyncHandler(async (req, res) => {
     const record = await prisma.fileRecord.findFirst({
-      where: { id: req.params.id, workspaceId: req.workspace!.id },
-      select: { id: true, storagePath: true },
+      where: { id: req.params.id, workspaceId: req.workspace!.id, archivedAt: null },
+      select: { id: true, title: true },
     });
     if (!record) throw new ApiError(404, '文件不存在');
 
-    await prisma.fileRecord.delete({ where: { id: record.id } });
-
-    // 删磁盘文件（失败仅记日志，不影响 DB 已删除的事实）
-    // 防路径穿越：storagePath 只取文件名部分，目录一律用当前工作区 id（来自鉴权上下文）
-    const absPath = path.join(env.uploadDir, req.workspace!.id, path.basename(record.storagePath));
-    fs.promises.unlink(absPath).catch(() => {});
+    await prisma.fileRecord.update({
+      where: { id: record.id },
+      data: { archivedAt: new Date(), archivedBy: req.user!.sub },
+    });
+    // 回收站动作留痕（文件可恢复，属轻量审计）
+    writeAudit(
+      { actorId: req.user!.sub, action: 'file_trash', target: `移入回收站文件「${record.title}」`, workspaceId: req.workspace!.id },
+      req,
+    ).catch(() => {});
 
     res.json({ ok: true });
+  }),
+);
+
+// ---- POST /api/files/:id/restore —— 从回收站恢复（R2.0）----
+router.post(
+  '/:id/restore',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    const record = await prisma.fileRecord.findFirst({
+      where: { id: req.params.id, workspaceId: req.workspace!.id, archivedAt: { not: null } },
+      select: { id: true, title: true },
+    });
+    if (!record) throw new ApiError(404, '回收站中不存在该文件');
+
+    const restored = await prisma.fileRecord.update({
+      where: { id: record.id },
+      data: { archivedAt: null, archivedBy: null },
+      include: { uploader: { select: { id: true, name: true, avatar: true } } },
+    });
+    writeAudit(
+      { actorId: req.user!.sub, action: 'file_restore', target: `从回收站恢复文件「${record.title}」`, workspaceId: req.workspace!.id },
+      req,
+    ).catch(() => {});
+
+    res.json({ file: restored });
   }),
 );
 
@@ -336,6 +375,32 @@ router.post(
       });
     });
     res.json({ file: updated });
+  }),
+);
+
+// R2.0：回收站语义 —— DELETE 软删入回收站，POST /:id/restore 恢复，DELETE /:id/purge 彻底删除
+// purge 全流程（鉴权范围查询 + DB 删除 + 磁盘清理）收敛在 lib/fileCleanup.ts，
+// 路由入口先按 cuid 白名单校验文件 id（文件 id 恒为 prisma cuid，25 字符左右）。
+router.delete(
+  '/:id/purge',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    if (req.workspace!.role !== 'admin' && req.workspace!.role !== 'pm') {
+      throw new ApiError(403, '彻底删除文件需管理员或项目经理权限');
+    }
+    const fileId = String(req.params.id ?? '');
+    if (!/^[a-z0-9]{20,40}$/i.test(fileId)) throw new ApiError(404, '文件不存在');
+
+    const title = await purgeFileRecord(req.workspace!.id, fileId);
+    if (title === null) throw new ApiError(404, '文件不存在');
+
+    writeAudit(
+      { actorId: req.user!.sub, action: 'file_purge', target: `彻底删除文件「${title}」`, workspaceId: req.workspace!.id },
+      req,
+    ).catch(() => {});
+
+    res.json({ ok: true });
   }),
 );
 

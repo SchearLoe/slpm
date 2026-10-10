@@ -32,3 +32,5 @@ playwright-report/
 
 # Mimosa local security scan artifacts
 .mimosa/
+# E2E token 缓存（跨 spec 文件复用，避免认证限流）
+e2e/.auth-cache.json

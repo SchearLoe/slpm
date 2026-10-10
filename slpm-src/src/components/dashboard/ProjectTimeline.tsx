@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Target, Route } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
-import { useTasksWithDeps, useUpdateTask } from '@/lib/queries';
+import { useTasksWithDeps, useUpdateTask, useHolidays } from '@/lib/queries';
 import { useToast } from '@/components/ui/Toast';
 import { apiError } from '@/lib/api';
+import { shiftWorkdays, workdaysBetween } from '@/lib/workday';
 import { TaskItem } from '@/types';
 
 interface ProjectTimelineProps {
@@ -23,11 +24,6 @@ function dayIndex(dateStr: string, origin: number): number {
 function fmtDate(dateStr: string): string {
   const d = new Date(dateStr);
   return `${d.getMonth()+1}.${d.getDate()}`;
-}
-
-/** 日期平移 N 天（R1.4 拖拽调整），返回 ISO */
-function shiftDate(dateStr: string, days: number): string {
-  return new Date(new Date(dateStr).getTime() + days * DAY_MS).toISOString();
 }
 
 /**
@@ -88,6 +84,9 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
   const { data: tasks = [] } = useTasksWithDeps();
   const updateTask = useUpdateTask();
   const { show, ToastEl } = useToast();
+  // R2.0：工作日历 —— 拖拽平移按工作日口径（跳过周末与节假日）
+  const { data: holidays = [] } = useHolidays();
+  const holidaySet = useMemo(() => new Set(holidays.map((h) => h.date)), [holidays]);
   const [scale, setScale] = useState<Scale>('周');
   const [windowStart, setWindowStart] = useState(0); // days from origin
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -134,12 +133,13 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
       const s = task.startDate || task.deadline!;
       const e = task.deadline || task.startDate!;
       try {
+        // R2.0：拖拽 N 格 = 平移 N 个工作日（跳过周末与节假日落点）
         await updateTask.mutateAsync({
           id: task.id,
-          startDate: shiftDate(s, d.deltaDays),
-          deadline: shiftDate(e, d.deltaDays),
+          startDate: shiftWorkdays(s, d.deltaDays, holidaySet),
+          deadline: shiftWorkdays(e, d.deltaDays, holidaySet),
         });
-        show(`「${task.title}」已平移 ${d.deltaDays > 0 ? '+' : ''}${d.deltaDays} 天`);
+        show(`「${task.title}」已平移 ${d.deltaDays > 0 ? '+' : ''}${d.deltaDays} 个工作日`);
       } catch (err) {
         show(apiError(err, '调整日期失败'));
       }
@@ -151,7 +151,7 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
       window.removeEventListener('mouseup', onUp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drag?.taskId, drag === null, tasks]);
+  }, [drag?.taskId, drag === null, tasks, holidaySet]);
 
   // 自动计算窗口范围
   const { origin, totalDays, windowDays } = useMemo(() => {
@@ -202,7 +202,7 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
       <div className="flex items-center justify-between gap-2 pb-3 mb-1 border-b border-white/[0.06] flex-nowrap min-w-0">
         <div className="flex items-center gap-2.5 shrink-0 min-w-0">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-          <h3 className="text-[13px] font-bold text-white whitespace-nowrap">项目甘特图</h3>
+          <h3 className="text-[13px] font-bold text-white whitespace-nowrap" title="工期与拖拽均按工作日口径（自动跳过周末与节假日）">项目甘特图</h3>
           <div className="hidden sm:flex items-center gap-0.5">
             <button onClick={() => shiftWindow(-1)} className="p-1 rounded-lg text-white/40 hover:text-white" title="向前"><ChevronLeft className="w-3.5 h-3.5" /></button>
             <button onClick={() => shiftWindow(1)} className="p-1 rounded-lg text-white/40 hover:text-white" title="向后"><ChevronRight className="w-3.5 h-3.5" /></button>
@@ -255,10 +255,10 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
                 const e = dayIndex(task.end, origin) - windowStart;
                 const visible = !(e < 0 || s >= axisCount);
                 const onCritical = criticalPath.has(task.id);
-                // R1.4：拖拽预览 —— 整体平移 deltaDays（列宽 = (100%-100px)/axisCount，百分比换算基于轨道宽）
+                // R1.4/R2.0：拖拽预览 —— 每格 = 平移 1 个工作日（跳过周末/节假日，与落库口径一致）
                 const dragDelta = drag?.taskId === task.id ? drag.deltaDays : 0;
-                const sEff = s + dragDelta;
-                const eEff = e + dragDelta;
+                const sEff = dragDelta !== 0 ? dayIndex(shiftWorkdays(task.start, dragDelta, holidaySet), origin) - windowStart : s;
+                const eEff = dragDelta !== 0 ? dayIndex(shiftWorkdays(task.end, dragDelta, holidaySet), origin) - windowStart : e;
                 const left = `${Math.max(0, (sEff / axisCount) * 100)}%`;
                 const width = `${Math.max(4/axisCount*100, ((Math.min(eEff, axisCount) - Math.max(sEff, 0)) / axisCount) * 100)}%`;
                 return (
@@ -291,7 +291,7 @@ export const ProjectTimeline: React.FC<ProjectTimelineProps> = ({ onSelectTask }
                                 : 'bg-emerald-400/20 border-emerald-400/35 text-emerald-100'
                           } ${selectedTaskId === task.id ? 'ring-1 ring-emerald-300/40' : ''} ${dragDelta !== 0 ? 'opacity-80' : ''}`}
                           style={task.milestone ? {} : { left, width }}
-                          title={`${task.title} · ${fmtDate(task.start)} – ${fmtDate(task.end)}${onCritical ? ' · 关键路径' : ''}${task.milestone ? '' : ' · 拖拽可调整日期'}`}>
+                          title={`${task.title} · ${fmtDate(task.start)} – ${fmtDate(task.end)} · ${workdaysBetween(task.start, task.end, holidaySet)} 个工作日${onCritical ? ' · 关键路径' : ''}${task.milestone ? '' : ' · 拖拽按工作日平移'}`}>
                           {!task.milestone && <span className="truncate font-medium">{task.title}</span>}
                         </button>
                       )}

@@ -212,6 +212,29 @@ D:\VibeCode\xmgl\
 | PATCH | `/api/tags/:id` | JWT+WS | 重命名/改色（级联更新任务 tags） |
 | DELETE | `/api/tags/:id` | JWT+WS | 删除标签（级联移除任务 tags） |
 | GET | `/api/audit?scope=global\|workspace` | JWT | 审计日志（全局仅 system_admin，工作区需 admin/pm，P6-C） |
+| GET | `/api/timelogs?taskId=` | JWT+WS | 任务工时列表（R1.1） |
+| POST | `/api/timelogs` | JWT+WS | 登记工时（日粒度，PM/Admin 可代登记） |
+| PATCH | `/api/timelogs/:id` | JWT+WS | 修改工时（本人或 PM/Admin，已确认不可改） |
+| DELETE | `/api/timelogs/:id` | JWT+WS | 删除工时（同上） |
+| POST | `/api/timelogs/approve` | JWT+WS | 月度确认/驳回（PM/Admin） |
+| GET | `/api/timelogs/summary?month=` | JWT+WS | 月度工时汇总 |
+| GET | `/api/timelogs/export?month=` | JWT+WS | 导出工时月报 xlsx |
+| POST | `/api/tasks/:id/watch` | JWT+WS | 关注任务（幂等，R2.0） |
+| DELETE | `/api/tasks/:id/watch` | JWT+WS | 取消关注（R2.0） |
+| GET | `/api/files?trash=true` | JWT+WS | 文件回收站列表（R2.0） |
+| POST | `/api/files/:id/restore` | JWT+WS | 从回收站恢复文件（R2.0） |
+| DELETE | `/api/files/:id/purge` | JWT+WS | 彻底删除文件（admin/pm，R2.0） |
+| GET | `/api/articles?trash=true` | JWT+WS | 知识库回收站列表（R2.0） |
+| POST | `/api/articles/:id/restore` | JWT+WS | 从回收站恢复文章（R2.0） |
+| DELETE | `/api/articles/:id/purge` | JWT+WS | 彻底删除文章（admin/pm，R2.0） |
+| GET | `/api/holidays` | JWT+WS | 节假日列表（全局+当前工作区，R2.0） |
+| POST | `/api/holidays` | JWT+WS | 新增/覆盖节假日（工作区 admin/pm；全局仅 system_admin） |
+| DELETE | `/api/holidays/:id` | JWT+WS | 删除节假日（行归属判权） |
+| GET | `/api/departments` | JWT | 在职部门列表（全员可读，前端组树，R2.1） |
+| POST | `/api/departments` | JWT | 新建部门（system_admin，R2.1） |
+| PATCH | `/api/departments/:id` | JWT | 编辑部门（改名/移动/换主管/调整成员，system_admin） |
+| DELETE | `/api/departments/:id` | JWT | 归档部门（软删除，归属保留，system_admin） |
+| GET | `/api/users` | JWT | 用户目录（仅 system_admin，组织架构分配成员用） |
 
 > JWT = Bearer token · WS = X-Workspace-Id header · PROD = 产品级访问（用户至少是产品下任一项目成员） · admin = 系统管理员 · po/admin = 产品负责人或产品下任一项目 po/admin
 

@@ -8,6 +8,8 @@ export type LiquidSelectOption = {
   value: string;
   label: string;
   disabled?: boolean;
+  /** R2.1：分组标题（相同 group 的相邻选项共享一个组头，未分组选项排在最前） */
+  group?: string;
 };
 
 interface LiquidSelectProps {
@@ -143,33 +145,58 @@ export const LiquidSelect: React.FC<LiquidSelectProps> = ({
                 }}
                 className="liquid-glass p-1.5 overflow-y-auto shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
               >
-                {options.map((opt) => {
-                  const active = opt.value === value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      disabled={opt.disabled}
-                      onClick={() => {
-                        if (opt.disabled) return;
-                        onChange(opt.value);
-                        setOpen(false);
-                      }}
-                      className={clsx(
-                        'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12px] transition-colors text-left',
-                        active
-                          ? 'bg-emerald-400/15 text-emerald-100'
-                          : 'text-white/70 hover:bg-white/[0.06] hover:text-white',
-                        opt.disabled && 'opacity-40 pointer-events-none'
-                      )}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      {active && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
-                    </button>
-                  );
-                })}
+                {(() => {
+                  // R2.1：按 group 聚簇渲染（未分组在前，组头为不可点标签）
+                  const ungrouped = options.filter((o) => !o.group);
+                  const groups: { name: string; opts: LiquidSelectOption[] }[] = [];
+                  for (const o of options) {
+                    if (!o.group) continue;
+                    let g = groups.find((x) => x.name === o.group);
+                    if (!g) {
+                      g = { name: o.group, opts: [] };
+                      groups.push(g);
+                    }
+                    g.opts.push(o);
+                  }
+                  const rows: React.ReactNode[] = [];
+                  const renderOpt = (opt: LiquidSelectOption, key: string) => {
+                    const active = opt.value === value;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        disabled={opt.disabled}
+                        onClick={() => {
+                          if (opt.disabled) return;
+                          onChange(opt.value);
+                          setOpen(false);
+                        }}
+                        className={clsx(
+                          'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12px] transition-colors text-left',
+                          active
+                            ? 'bg-emerald-400/15 text-emerald-100'
+                            : 'text-white/70 hover:bg-white/[0.06] hover:text-white',
+                          opt.disabled && 'opacity-40 pointer-events-none'
+                        )}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {active && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
+                      </button>
+                    );
+                  };
+                  for (const opt of ungrouped) rows.push(renderOpt(opt, opt.value));
+                  for (const g of groups) {
+                    rows.push(
+                      <div key={`g-${g.name}`} className="px-3 pt-2 pb-1 text-[10px] font-bold text-white/35 uppercase tracking-wide">
+                        {g.name}
+                      </div>,
+                    );
+                    for (const opt of g.opts) rows.push(renderOpt(opt, `${g.name}-${opt.value}`));
+                  }
+                  return rows;
+                })()}
               </motion.div>
             )}
           </AnimatePresence>,

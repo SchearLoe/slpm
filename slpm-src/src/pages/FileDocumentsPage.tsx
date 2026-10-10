@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FileText, Search, UploadCloud, Download, Eye, Share2, MoreHorizontal, Paperclip, Pencil, Check, X, LayoutGrid, List as ListIcon } from 'lucide-react';
+import { FileText, Search, UploadCloud, Download, Eye, Share2, MoreHorizontal, Paperclip, Pencil, Check, X, LayoutGrid, List as ListIcon, ArchiveRestore, Trash2 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidModal } from '@/components/ui/LiquidModal';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
@@ -9,7 +9,8 @@ import { QueryError } from '@/components/QueryError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/components/ui/Toast';
 import { FileRecord } from '@/types';
-import { useFiles, useUploadFile, useDeleteFile, useRenameFile, useFilePreviewUrl, downloadFile } from '@/lib/queries';
+import { useApp } from '@/context/AppContext';
+import { useFiles, useUploadFile, useDeleteFile, useRenameFile, useFilePreviewUrl, useFileTrash, useRestoreFile, usePurgeFile, downloadFile } from '@/lib/queries';
 import { FileVersionHistory } from '@/components/files/FileVersionHistory';
 import { apiError, formatFileSize } from '@/lib/api';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -49,8 +50,16 @@ export const FileDocumentsPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [menuId, setMenuId] = useState<string | null>(null);
-  // P8：删除二次确认（替代之前"点删即删"的误删风险）
+  // P8：删除二次确认（R2.0：删除 = 移入回收站，可恢复）
   const [pendingDelete, setPendingDelete] = useState<FileRecord | null>(null);
+  // R2.0：回收站（查看/恢复/彻底删除）
+  const trashQ = useFileTrash();
+  const restoreFile = useRestoreFile();
+  const purgeFile = usePurgeFile();
+  const [showTrash, setShowTrash] = useState(false);
+  const [pendingPurge, setPendingPurge] = useState<FileRecord | null>(null);
+  const { currentRole } = useApp();
+  const canPurge = currentRole === 'admin' || currentRole === 'pm';
 
   // 上传表单状态
   const [uploadTitle, setUploadTitle] = useState('');
@@ -123,7 +132,7 @@ export const FileDocumentsPage: React.FC = () => {
     const file = pendingDelete;
     try {
       await deleteFile.mutateAsync(file.id);
-      show('文档已删除');
+      show('已移入回收站，可在回收站中恢复或彻底删除');
       // 如果正在预览/重命名的是被删文件，关闭相关弹窗
       if (previewId === file.id) setPreviewId(null);
       if (renameId === file.id) setRenameId(null);
@@ -195,7 +204,7 @@ export const FileDocumentsPage: React.FC = () => {
             className="liquid-pill w-full h-9 pl-9 pr-3 text-[12px] text-white placeholder:text-white/30 bg-transparent outline-none"
           />
         </div>
-        {/* P6-E7：网格/列表视图切换 */}
+        {/* P6-E7：网格/列表视图切换 + R2.0 回收站入口 */}
         <div className="liquid-pill p-1 flex items-center gap-0.5 shrink-0">
           <button
             onClick={() => switchView('grid')}
@@ -212,6 +221,17 @@ export const FileDocumentsPage: React.FC = () => {
             <ListIcon className="w-3.5 h-3.5" />
           </button>
         </div>
+        <button
+          onClick={() => setShowTrash(true)}
+          className="liquid-pill px-2.5 py-1.5 text-[11px] text-white/55 hover:text-white flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          title="回收站（删除的文档可在此恢复）"
+        >
+          <ArchiveRestore className="w-3.5 h-3.5" />
+          <span>回收站</span>
+          {(trashQ.data?.length ?? 0) > 0 && (
+            <span className="px-1.5 py-0 rounded-full text-[9px] font-mono bg-white/10 text-white/70">{trashQ.data!.length}</span>
+          )}
+        </button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
@@ -437,15 +457,96 @@ export const FileDocumentsPage: React.FC = () => {
         </form>
       </LiquidModal>
 
-      {/* P8：删除二次确认（替代之前的"点删即删"） */}
+      {/* P8：删除二次确认（R2.0：删除 = 移入回收站，可恢复） */}
       <ConfirmDialog
         open={!!pendingDelete}
         onClose={() => setPendingDelete(null)}
         onConfirm={confirmDelete}
         variant="danger"
         title="删除该文档？"
-        description={pendingDelete ? `「${pendingDelete.title}」将被永久删除，且关联的版本历史也会清除，该操作不可恢复。` : ''}
-        confirmText="确认删除"
+        description={pendingDelete ? `「${pendingDelete.title}」将移入回收站，可在回收站中恢复；彻底删除后才不可恢复。` : ''}
+        confirmText="移入回收站"
+      />
+
+      {/* R2.0：回收站（恢复 / 彻底删除） */}
+      <LiquidModal
+        open={showTrash}
+        onClose={() => setShowTrash(false)}
+        title="文档回收站"
+        subtitle="已删除的文档在此保留，可恢复或彻底删除"
+        icon={<ArchiveRestore className="w-5 h-5" />}
+        footer={
+          <div className="flex justify-end">
+            <button onClick={() => setShowTrash(false)} className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold">关闭</button>
+          </div>
+        }
+      >
+        <div className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5">
+          {trashQ.isLoading ? (
+            <div className="py-10 text-center text-[12px] text-white/35">加载中…</div>
+          ) : (trashQ.data ?? []).length === 0 ? (
+            <div className="py-10 text-center text-[12px] text-white/35">回收站是空的</div>
+          ) : (
+            (trashQ.data ?? []).map((f) => (
+              <div key={f.id} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                <FileText className="w-4 h-4 text-white/30 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12px] font-medium text-white/80 truncate">{f.title}</div>
+                  <div className="text-[10px] text-white/35 truncate">
+                    {f.originalName} · 删除于 {f.archivedAt ? new Date(f.archivedAt).toLocaleDateString('zh-CN') : '—'}
+                  </div>
+                </div>
+                <button
+                  onClick={async () => {
+                    try {
+                      await restoreFile.mutateAsync(f.id);
+                      show('文档已恢复');
+                    } catch (err) {
+                      show(apiError(err, '恢复失败'));
+                    }
+                  }}
+                  disabled={restoreFile.isPending}
+                  className="shrink-0 h-7 px-3 rounded-full liquid-btn-ghost text-[10px] text-emerald-300/90 flex items-center gap-1 disabled:opacity-40"
+                >
+                  <ArchiveRestore className="w-3 h-3" /> 恢复
+                </button>
+                {canPurge && (
+                  <button
+                    onClick={() => setPendingPurge(f)}
+                    className="shrink-0 h-7 px-3 rounded-full liquid-btn-ghost text-[10px] text-rose-300/80 flex items-center gap-1 hover:text-rose-300"
+                    title="彻底删除（不可恢复）"
+                  >
+                    <Trash2 className="w-3 h-3" /> 彻底删除
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+          {!canPurge && (trashQ.data?.length ?? 0) > 0 && (
+            <p className="text-[10px] text-white/30 pt-1">彻底删除需管理员/项目经理权限</p>
+          )}
+        </div>
+      </LiquidModal>
+
+      {/* R2.0：彻底删除二次确认 */}
+      <ConfirmDialog
+        open={!!pendingPurge}
+        onClose={() => setPendingPurge(null)}
+        onConfirm={async () => {
+          const target = pendingPurge;
+          setPendingPurge(null);
+          if (!target) return;
+          try {
+            await purgeFile.mutateAsync(target.id);
+            show('文档已彻底删除（含历史版本）');
+          } catch (err) {
+            show(apiError(err, '彻底删除失败'));
+          }
+        }}
+        variant="danger"
+        title="彻底删除这个文档？"
+        description={pendingPurge ? `「${pendingPurge.title}」及其全部历史版本将从服务器永久删除，该操作不可恢复。` : ''}
+        confirmText="彻底删除"
       />
     </div>
   );

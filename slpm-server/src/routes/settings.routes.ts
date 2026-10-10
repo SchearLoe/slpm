@@ -16,6 +16,8 @@ const DEFAULT_SETTINGS = {
   notifyMention: true,
   notifyAssign: true,
   notifyDeadline: true,
+  // R2.0：关注动态
+  notifyWatch: true,
 };
 
 // PUT 校验：三个字段均校验枚举/类型，防注入与脏数据
@@ -29,6 +31,8 @@ const updateSchema = z.object({
   notifyMention: z.boolean().optional(),
   notifyAssign: z.boolean().optional(),
   notifyDeadline: z.boolean().optional(),
+  // R2.0：关注动态
+  notifyWatch: z.boolean().optional(),
 });
 
 // ---- GET /api/settings ----
@@ -50,6 +54,7 @@ router.get(
             notifyMention: record.notifyMention,
             notifyAssign: record.notifyAssign,
             notifyDeadline: record.notifyDeadline,
+            notifyWatch: record.notifyWatch,
           }
         : { ...DEFAULT_SETTINGS },
     });
@@ -78,6 +83,7 @@ router.put(
         notifyMention: data.notifyMention ?? DEFAULT_SETTINGS.notifyMention,
         notifyAssign: data.notifyAssign ?? DEFAULT_SETTINGS.notifyAssign,
         notifyDeadline: data.notifyDeadline ?? DEFAULT_SETTINGS.notifyDeadline,
+        notifyWatch: data.notifyWatch ?? DEFAULT_SETTINGS.notifyWatch,
       },
       update: data,
     });
@@ -91,6 +97,7 @@ router.put(
         notifyMention: record.notifyMention,
         notifyAssign: record.notifyAssign,
         notifyDeadline: record.notifyDeadline,
+        notifyWatch: record.notifyWatch,
       },
     });
   }),

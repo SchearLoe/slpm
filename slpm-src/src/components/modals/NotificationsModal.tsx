@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, CheckCheck, Trash2, AlertTriangle, UserPlus, AtSign } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, AlertTriangle, UserPlus, AtSign, Eye } from 'lucide-react';
 import { LiquidModal } from '@/components/ui/LiquidModal';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { motion } from 'framer-motion';
@@ -18,22 +18,24 @@ interface NotificationsModalProps {
   onClose: () => void;
 }
 
-// 类型 → 图标 / 配色（与原 demo 视觉一致）
+// 类型 → 图标 / 配色（与原 demo 视觉一致；watch=R2.0 关注动态）
 const iconMap: Record<NotificationType, React.ComponentType<{ className?: string }>> = {
   mention: AtSign,
   assign: UserPlus,
+  watch: Eye,
   system: AlertTriangle,
 };
 
 const colorMap: Record<NotificationType, string> = {
   mention: 'text-cyan-300 bg-cyan-500/15 border-cyan-400/25',
   assign: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/25',
+  watch: 'text-sky-300 bg-sky-500/15 border-sky-400/25',
   system: 'text-amber-300 bg-amber-500/15 border-amber-400/25',
 };
 
 // 后端 type 归一化（防御旧值，兜底 system）
 function normalizedType(t: string): NotificationType {
-  return t === 'mention' || t === 'assign' ? t : 'system';
+  return t === 'mention' || t === 'assign' || t === 'watch' ? t : 'system';
 }
 
 // ISO → 相对时间（如「3 分钟前」「昨天」），与原 demo 的中文相对时间一致
@@ -156,6 +158,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ open, on
                 { value: 'all', label: '全部类型' },
                 { value: 'mention', label: '@ 提及' },
                 { value: 'assign', label: '任务指派' },
+                { value: 'watch', label: '关注动态' },
                 { value: 'system', label: '系统通知' },
               ]}
             />

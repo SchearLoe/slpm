@@ -24,21 +24,25 @@ import {
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { LiquidModal } from '@/components/ui/LiquidModal';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
-import { useAiConfig, useSaveAiConfig, useTestAi, useAiUsage, useTasks } from '@/lib/queries';
+import { useAiConfig, useSaveAiConfig, useTestAi, useAiUsage, useTasks, useHolidays, useCreateHoliday, useDeleteHoliday, useDepartments, useCreateDepartment, useUpdateDepartment, useDeleteDepartment, useDirectoryUsers } from '@/lib/queries';
 import { api, apiError } from '@/lib/api';
+import type { Department } from '@/types';
 import { springSoft } from '@/lib/motion';
 import { ViewTransition } from '@/components/ui/PageTransition';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { AuditLogPanel } from '@/components/dashboard/AuditLogPanel';
-import { ScrollText } from 'lucide-react';
+import { ScrollText, CalendarDays, Network } from 'lucide-react';
 
-type SettingsTab = 'appearance' | 'ai' | 'notify' | 'account' | 'privacy' | 'audit' | 'system';
+type SettingsTab = 'appearance' | 'calendar' | 'org' | 'ai' | 'notify' | 'account' | 'privacy' | 'audit' | 'system';
 
 const tabs: { id: SettingsTab; label: string; icon: React.ElementType }[] = [
   { id: 'appearance', label: '外观主题', icon: Palette },
+  { id: 'calendar', label: '工作日历', icon: CalendarDays }, // R2.0：节假日（甘特工作日口径）
+  { id: 'org', label: '组织架构', icon: Network }, // R2.1：部门/分组
   { id: 'ai', label: 'AI 协同', icon: Sparkles },
   { id: 'notify', label: '通知提醒', icon: Bell },
   { id: 'account', label: '账号资料', icon: User },
@@ -101,6 +105,8 @@ export const SettingsCenterPage: React.FC = () => {
     enableConfetti,
     setEnableConfetti,
     updateSettings,
+    currentRole,
+    currentWorkspace,
   } = useApp();
   const { show, ToastEl } = useToast();
   const { user, refreshUser, logout } = useAuth();
@@ -142,23 +148,96 @@ export const SettingsCenterPage: React.FC = () => {
   const [aiDocLink, setAiDocLink] = useState(true);
   const [aiVoice, setAiVoice] = useState(false);
 
-  // notify（P4-2：@提及 / 指派 / 截止 三个偏好真实持久化到后端 UserSettings）
+  // notify（P4-2：@提及 / 指派 / 截止 三个偏好真实持久化到后端 UserSettings；R2.0 +关注动态）
   const [mailNotify, setMailNotify] = useState(true);
   const [desktopNotify, setDesktopNotify] = useState(true);
   const [taskDue, setTaskDue] = useState(user?.settings?.notifyDeadline ?? true);
   const [mention, setMention] = useState(user?.settings?.notifyMention ?? true);
   const [assignNotify, setAssignNotify] = useState(user?.settings?.notifyAssign ?? true);
+  const [watchNotify, setWatchNotify] = useState(user?.settings?.notifyWatch ?? true);
   const [weeklyReport, setWeeklyReport] = useState(false);
   const [quietHours, setQuietHours] = useState(true);
   const [sound, setSound] = useState(true);
 
   // P4-2：通知偏好变更 → 真实落库（乐观更新，失败回滚提示）
-  const persistNotify = async (patch: { notifyMention?: boolean; notifyAssign?: boolean; notifyDeadline?: boolean }) => {
+  const persistNotify = async (patch: { notifyMention?: boolean; notifyAssign?: boolean; notifyDeadline?: boolean; notifyWatch?: boolean }) => {
     try {
       await api.put('/settings', patch);
       await refreshUser();
     } catch {
       show('通知偏好保存失败，请重试');
+    }
+  };
+
+  // R2.0：工作日历（节假日维护）—— admin/pm 管工作区假期，system_admin 另可管全局
+  const holidaysQ = useHolidays();
+  const createHoliday = useCreateHoliday();
+  const deleteHoliday = useDeleteHoliday();
+  const [holidayDate, setHolidayDate] = useState('');
+  const [holidayName, setHolidayName] = useState('');
+  const [holidayGlobal, setHolidayGlobal] = useState(false);
+  const canManageHoliday = currentRole === 'admin' || currentRole === 'pm' || isSystemAdmin;
+  const addHoliday = async () => {
+    if (!holidayDate) { show('请选择日期'); return; }
+    try {
+      await createHoliday.mutateAsync({
+        date: holidayDate,
+        name: holidayName.trim(),
+        scope: holidayGlobal && isSystemAdmin ? 'global' : 'workspace',
+      });
+      setHolidayDate('');
+      setHolidayName('');
+      show(holidayGlobal && isSystemAdmin ? '全局节假日已保存' : '节假日已保存（甘特将跳过该日）');
+    } catch (err) {
+      show(apiError(err, '保存失败'));
+    }
+  };
+
+  // R2.1：组织架构（部门管理）—— system_admin 维护，全员可读
+  const departmentsQ = useDepartments();
+  const directoryQ = useDirectoryUsers();
+  const createDeptMut = useCreateDepartment();
+  const updateDeptMut = useUpdateDepartment();
+  const deleteDeptMut = useDeleteDepartment();
+  const [deptFormOpen, setDeptFormOpen] = useState(false);
+  // 编辑目标（null = 新建）；form 为弹窗表单状态
+  const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
+  const [deptForm, setDeptForm] = useState<{ name: string; parentId: string; leaderId: string; memberIds: string[] }>({
+    name: '', parentId: '', leaderId: '', memberIds: [],
+  });
+  const [deptMemberFilter, setDeptMemberFilter] = useState('');
+  const [pendingArchiveDept, setPendingArchiveDept] = useState<{ id: string; name: string } | null>(null);
+  const openCreateDept = (parentId: string = '') => {
+    setEditingDeptId(null);
+    setDeptForm({ name: '', parentId, leaderId: '', memberIds: [] });
+    setDeptMemberFilter('');
+    setDeptFormOpen(true);
+  };
+  const openEditDept = (id: string, name: string, parentId: string | null, leaderId: string | null, memberIds: string[]) => {
+    setEditingDeptId(id);
+    setDeptForm({ name, parentId: parentId ?? '', leaderId: leaderId ?? '', memberIds });
+    setDeptMemberFilter('');
+    setDeptFormOpen(true);
+  };
+  const saveDept = async () => {
+    if (!deptForm.name.trim()) { show('请填写部门名称'); return; }
+    const payload = {
+      name: deptForm.name.trim(),
+      parentId: deptForm.parentId || null,
+      leaderId: deptForm.leaderId || null,
+      memberIds: deptForm.memberIds,
+    };
+    try {
+      if (editingDeptId) {
+        await updateDeptMut.mutateAsync({ id: editingDeptId, ...payload });
+        show('部门已更新');
+      } else {
+        await createDeptMut.mutateAsync(payload);
+        show('部门已创建');
+      }
+      setDeptFormOpen(false);
+    } catch (err) {
+      show(apiError(err, '保存失败'));
     }
   };
 
@@ -636,6 +715,7 @@ export const SettingsCenterPage: React.FC = () => {
                 <Toggle checked={mention} onChange={(v) => { setMention(v); persistNotify({ notifyMention: v }); }} label="@ 提及" desc="被协作成员提及时即时通知（保存到账号）" />
                 <Toggle checked={assignNotify} onChange={(v) => { setAssignNotify(v); persistNotify({ notifyAssign: v }); }} label="任务指派" desc="新任务指派给我时通知（保存到账号）" />
                 <Toggle checked={taskDue} onChange={(v) => { setTaskDue(v); persistNotify({ notifyDeadline: v }); }} label="截止前提醒" desc="任务到期前 24h / 2h 提醒（保存到账号）" />
+                <Toggle checked={watchNotify} onChange={(v) => { setWatchNotify(v); persistNotify({ notifyWatch: v }); }} label="关注动态" desc="我关注的任务有状态变更/评论时通知（保存到账号）" />
                 <Toggle checked={weeklyReport} onChange={setWeeklyReport} label="周报摘要" desc="每周一汇总上周吞吐与风险" />
                 <Toggle checked={quietHours} onChange={setQuietHours} label="免打扰时段" desc="22:00–08:00 仅保留紧急通知" />
                 <Toggle checked={sound} onChange={setSound} label="提示音" desc="新消息与完成任务轻提示音" />
@@ -660,6 +740,334 @@ export const SettingsCenterPage: React.FC = () => {
               </GlassCard>
             </>
           )}
+
+          {tab === 'calendar' && (
+            <>
+              <GlassCard className="p-5 space-y-3">
+                <SectionTitle icon={CalendarDays} title={`工作日历 · ${currentWorkspace?.name ?? '当前工作区'}`} />
+                <p className="text-[11px] text-white/40 leading-relaxed">
+                  标记为节假日的日期不计入工期：甘特图时长统计与拖拽平移将自动跳过周末与节假日。
+                  {isSystemAdmin ? '你可维护工作区假期与全局假期（如法定节假日）。' : canManageHoliday ? '你可维护当前工作区的假期。' : '仅管理员/PM 可维护节假日。'}
+                </p>
+                {canManageHoliday && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      type="date"
+                      value={holidayDate}
+                      onChange={(e) => setHolidayDate(e.target.value)}
+                      className="liquid-input px-3 py-2 rounded-xl text-[12px] text-white"
+                    />
+                    <input
+                      value={holidayName}
+                      onChange={(e) => setHolidayName(e.target.value)}
+                      placeholder="名称（可选，如 春节）"
+                      maxLength={60}
+                      className="liquid-input px-3 py-2 rounded-xl text-[12px] text-white w-44"
+                    />
+                    {isSystemAdmin && (
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-white/60 cursor-pointer select-none">
+                        <input type="checkbox" checked={holidayGlobal} onChange={(e) => setHolidayGlobal(e.target.checked)} className="accent-emerald-400" />
+                        设为全局假期
+                      </label>
+                    )}
+                    <button
+                      onClick={addHoliday}
+                      disabled={createHoliday.isPending || !holidayDate}
+                      className="h-9 px-4 rounded-full liquid-btn-primary text-[12px] font-bold disabled:opacity-40"
+                    >
+                      {createHoliday.isPending ? '保存中…' : '添加节假日'}
+                    </button>
+                  </div>
+                )}
+              </GlassCard>
+              <GlassCard className="p-5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-bold text-white">已标记 {holidaysQ.data?.length ?? 0} 天</span>
+                  <span className="text-[10px] text-white/30">全局假期对所有工作区生效</span>
+                </div>
+                {holidaysQ.isLoading ? (
+                  <div className="py-8 text-center text-[12px] text-white/35">加载中…</div>
+                ) : (holidaysQ.data ?? []).length === 0 ? (
+                  <div className="py-8 text-center text-[12px] text-white/35">暂无节假日标记</div>
+                ) : (
+                  <div className="divide-y divide-white/[0.05] max-h-[320px] overflow-y-auto">
+                    {[...(holidaysQ.data ?? [])].sort((a, b) => b.date.localeCompare(a.date)).map((h) => {
+                      const canDelete = h.workspaceId === null ? isSystemAdmin : canManageHoliday;
+                      const d = new Date(`${h.date}T00:00:00`);
+                      const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+                      return (
+                        <div key={h.id} className="py-2.5 flex items-center gap-3">
+                          <span className="text-[12px] font-mono text-white/75 w-28 shrink-0">{h.date}（周{week}）</span>
+                          <span className="text-[12px] text-white/60 flex-1 truncate">{h.name || '节假日'}</span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] border shrink-0 ${h.workspaceId === null ? 'bg-sky-500/10 border-sky-400/25 text-sky-300' : 'bg-white/5 border-white/10 text-white/45'}`}>
+                            {h.workspaceId === null ? '全局' : '工作区'}
+                          </span>
+                          {canDelete && (
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await deleteHoliday.mutateAsync(h.id);
+                                  show('已移除节假日标记');
+                                } catch (err) {
+                                  show(apiError(err, '删除失败'));
+                                }
+                              }}
+                              disabled={deleteHoliday.isPending}
+                              className="text-[11px] text-rose-300/70 hover:text-rose-300 shrink-0 disabled:opacity-40"
+                            >
+                              删除
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </GlassCard>
+            </>
+          )}
+
+          {tab === 'org' && (() => {
+            // R2.1：组织架构树（parentId 失效或未设时按根处理）
+            const depts = departmentsQ.data ?? [];
+            const deptIds = new Set(depts.map((d) => d.id));
+            const childrenMap = new Map<string | null, Department[]>();
+            for (const d of depts) {
+              const key = d.parentId && deptIds.has(d.parentId) ? d.parentId : null;
+              const arr = childrenMap.get(key) ?? [];
+              arr.push(d);
+              childrenMap.set(key, arr);
+            }
+            const users = directoryQ.data ?? [];
+            const filteredUsers = users.filter(
+              (u) =>
+                !deptMemberFilter.trim() ||
+                u.name.toLowerCase().includes(deptMemberFilter.toLowerCase()) ||
+                u.email.toLowerCase().includes(deptMemberFilter.toLowerCase()),
+            );
+            const renderDeptNode = (d: Department, depth: number): React.ReactNode => (
+              <div key={d.id}>
+                <div
+                  className="py-2.5 flex items-center gap-2 flex-wrap"
+                  style={{ paddingLeft: depth * 22 }}
+                >
+                  {depth > 0 && <span className="text-white/20 shrink-0">└</span>}
+                  <Network className="w-3.5 h-3.5 text-emerald-300/70 shrink-0" />
+                  <span className="text-[13px] font-bold text-white">{d.name}</span>
+                  {d.leader && (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] bg-amber-400/10 border border-amber-400/25 text-amber-300">
+                      主管 · {d.leader.name}
+                    </span>
+                  )}
+                  <span className="flex items-center -space-x-1.5">
+                    {d.members.slice(0, 5).map((m) => (
+                      <span
+                        key={m.userId}
+                        title={`${m.name}${m.isPrimary ? '（主属）' : ''}`}
+                        className="w-5 h-5 rounded-full liquid-icon-well text-[9px] font-bold flex items-center justify-center ring-1 ring-black/40"
+                      >
+                        {m.avatar ?? m.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="text-[10px] font-mono text-white/30">{d.memberCount} 人</span>
+                  <span className="flex items-center gap-1 ml-auto">
+                    {isSystemAdmin && (
+                      <>
+                        <button
+                          onClick={() => openEditDept(d.id, d.name, d.parentId, d.leader?.id ?? null, d.members.map((m) => m.userId))}
+                          className="liquid-btn-ghost px-2 py-1 rounded-md text-[10px] text-white/55 hover:text-white"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          onClick={() => openCreateDept(d.id)}
+                          className="liquid-btn-ghost px-2 py-1 rounded-md text-[10px] text-white/55 hover:text-white"
+                        >
+                          +子部门
+                        </button>
+                        <button
+                          onClick={() => setPendingArchiveDept({ id: d.id, name: d.name })}
+                          className="liquid-btn-ghost px-2 py-1 rounded-md text-[10px] text-rose-300/70 hover:text-rose-300"
+                        >
+                          归档
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </div>
+                {(childrenMap.get(d.id) ?? []).map((child) => renderDeptNode(child, depth + 1))}
+              </div>
+            );
+            const roots = childrenMap.get(null) ?? [];
+            return (
+              <>
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <SectionTitle icon={Network} title="组织架构" />
+                    {isSystemAdmin && (
+                      <button
+                        onClick={() => openCreateDept('')}
+                        className="h-9 px-4 rounded-full liquid-btn-primary text-[12px] font-bold shrink-0"
+                      >
+                        + 新建部门
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-white/40 leading-relaxed">
+                    部门为组织级配置，用于成员检索、负责人选择器分组与工时可见范围。
+                    {isSystemAdmin ? '你可维护部门树、指派部门主管与成员。' : '如需调整请联系系统管理员。'}
+                    部门主管可查看本部门成员的工时明细。
+                  </p>
+                </GlassCard>
+                <GlassCard className="p-5">
+                  {departmentsQ.isLoading ? (
+                    <div className="py-8 text-center text-[12px] text-white/35">加载中…</div>
+                  ) : roots.length === 0 ? (
+                    <div className="py-8 text-center text-[12px] text-white/35">
+                      尚未建立部门架构
+                      {isSystemAdmin && (
+                        <div className="mt-2">
+                          <button onClick={() => openCreateDept('')} className="text-emerald-300 hover:underline">
+                            创建第一个部门
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.05]">{roots.map((r) => renderDeptNode(r, 0))}</div>
+                  )}
+                </GlassCard>
+
+                {/* 部门编辑/新建弹窗（system_admin） */}
+                <LiquidModal
+                  open={deptFormOpen}
+                  onClose={() => setDeptFormOpen(false)}
+                  title={editingDeptId ? '编辑部门' : '新建部门'}
+                  subtitle="组织级配置，保存后全员可见"
+                  icon={<Network className="w-5 h-5" />}
+                  widthClass="max-w-lg"
+                  footer={
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setDeptFormOpen(false)} className="h-10 px-4 rounded-full liquid-btn-ghost text-[12px] text-white/60">取消</button>
+                      <button
+                        onClick={saveDept}
+                        disabled={createDeptMut.isPending || updateDeptMut.isPending || !deptForm.name.trim()}
+                        className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold disabled:opacity-40"
+                      >
+                        {createDeptMut.isPending || updateDeptMut.isPending ? '保存中…' : '保存'}
+                      </button>
+                    </div>
+                  }
+                >
+                  <div className="space-y-3">
+                    <input
+                      autoFocus
+                      value={deptForm.name}
+                      onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })}
+                      placeholder="部门名称（如 研发部）"
+                      maxLength={60}
+                      className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white"
+                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <div className="text-[11px] text-white/40 mb-1">上级部门</div>
+                        <LiquidSelect
+                          value={deptForm.parentId}
+                          onChange={(v) => setDeptForm({ ...deptForm, parentId: v })}
+                          options={[
+                            { value: '', label: '无（顶级部门）' },
+                            ...depts
+                              .filter((d) => d.id !== editingDeptId)
+                              .map((d) => ({ value: d.id, label: d.name })),
+                          ]}
+                        />
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-white/40 mb-1">部门主管</div>
+                        <LiquidSelect
+                          value={deptForm.leaderId}
+                          onChange={(v) => setDeptForm({ ...deptForm, leaderId: v })}
+                          options={[
+                            { value: '', label: '未设置' },
+                            ...users.map((u) => ({ value: u.id, label: `${u.name}（${u.email}）` })),
+                          ]}
+                        />
+                      </div>
+                    </div>
+                    {isSystemAdmin && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[11px] text-white/40">部门成员（勾选归属）</span>
+                          <input
+                            value={deptMemberFilter}
+                            onChange={(e) => setDeptMemberFilter(e.target.value)}
+                            placeholder="搜索姓名/邮箱"
+                            className="liquid-pill w-36 px-2.5 py-1 text-[11px] text-white placeholder:text-white/25 bg-transparent outline-none"
+                          />
+                        </div>
+                        <div className="max-h-52 overflow-y-auto rounded-xl border border-white/[0.07] divide-y divide-white/[0.04]">
+                          {directoryQ.isLoading ? (
+                            <div className="py-6 text-center text-[11px] text-white/35">加载用户目录…</div>
+                          ) : filteredUsers.length === 0 ? (
+                            <div className="py-6 text-center text-[11px] text-white/35">无匹配用户</div>
+                          ) : (
+                            filteredUsers.map((u) => {
+                              const checked = deptForm.memberIds.includes(u.id);
+                              return (
+                                <label key={u.id} className="flex items-center gap-2.5 px-3 py-2 cursor-pointer hover:bg-white/[0.03]">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setDeptForm((f) => ({
+                                        ...f,
+                                        memberIds: checked ? f.memberIds.filter((x) => x !== u.id) : [...f.memberIds, u.id],
+                                      }))
+                                    }
+                                    className="accent-emerald-400 shrink-0"
+                                  />
+                                  <span className="text-[12px] text-white/80">{u.name}</span>
+                                  <span className="text-[10px] text-white/30 truncate">{u.email}</span>
+                                  {u.departments.length > 0 && (
+                                    <span className="ml-auto text-[10px] text-white/25 shrink-0">
+                                      {u.departments.map((d) => d.name).join('/')}
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })
+                          )}
+                        </div>
+                        <div className="text-[10px] text-white/30 mt-1">已选 {deptForm.memberIds.length} 人</div>
+                      </div>
+                    )}
+                  </div>
+                </LiquidModal>
+
+                {/* 归档部门二次确认 */}
+                <ConfirmDialog
+                  open={!!pendingArchiveDept}
+                  onClose={() => setPendingArchiveDept(null)}
+                  onConfirm={async () => {
+                    const target = pendingArchiveDept;
+                    setPendingArchiveDept(null);
+                    if (!target) return;
+                    try {
+                      await deleteDeptMut.mutateAsync(target.id);
+                      show(`部门「${target.name}」已归档（成员归属保留）`);
+                    } catch (err) {
+                      show(apiError(err, '归档失败'));
+                    }
+                  }}
+                  variant="danger"
+                  title="归档这个部门？"
+                  description={pendingArchiveDept ? `「${pendingArchiveDept.name}」将从组织架构中隐藏（软删除），成员归属记录保留，可联系管理员恢复数据。` : ''}
+                  confirmText="归档"
+                />
+              </>
+            );
+          })()}
 
           {tab === 'account' && (
             <GlassCard className="p-5 space-y-4">

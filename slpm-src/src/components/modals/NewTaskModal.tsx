@@ -11,6 +11,7 @@ import { useCreateTask, useProductVersions, useWorkspaceMembers } from '@/lib/qu
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { apiError } from '@/lib/api';
+import { memberSelectOptions } from '@/lib/memberOptions';
 import confetti from 'canvas-confetti';
 
 interface NewTaskModalProps {
@@ -165,12 +166,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
             value={assigneeId}
             onChange={setAssigneeId}
             placeholder={user?.name ? `${user.name}（默认指派给自己）` : '默认指派给自己'}
-            options={[
-              { value: '', label: `${user?.name ?? '我'}（我自己）` },
-              ...(membersQ.data ?? [])
-                .filter((m) => m.userId !== user?.id)
-                .map((m) => ({ value: m.userId, label: m.name })),
-            ]}
+            options={memberSelectOptions(membersQ.data ?? [], user?.id)}
           />
         </div>
 

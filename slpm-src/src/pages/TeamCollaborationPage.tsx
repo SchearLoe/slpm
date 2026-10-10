@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Users, UserCheck, MessageSquare, UserMinus } from 'lucide-react';
+import { Users, UserCheck, MessageSquare, UserMinus, Network } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidModal } from '@/components/ui/LiquidModal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -12,7 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { springSoft } from '@/lib/motion';
-import { useTasks, useWorkspaceMembers, useWorkspaceOnline, useInviteMember, useRemoveMember, useUpdateMemberRole, useSendMessage } from '@/lib/queries';
+import { useTasks, useWorkspaceMembers, useWorkspaceOnline, useInviteMember, useRemoveMember, useUpdateMemberRole, useSendMessage, useDepartments } from '@/lib/queries';
 import { onPresence, onPresenceInit } from '@/lib/socket';
 import { apiError } from '@/lib/api';
 import { ROLE_OPTIONS, getRoleConfig } from '@/lib/roleConfig';
@@ -51,6 +51,16 @@ export const TeamCollaborationPage: React.FC = () => {
   }, []);
   // P1-3：在办任务数从真实任务聚合（按 assigneeId 计未完成数）
   const { data: tasks = [] } = useTasks();
+
+  // R2.1：部门筛选（成员卡按主属部门过滤 + 部门徽标）
+  const { data: departments = [] } = useDepartments();
+  const [deptFilter, setDeptFilter] = useState('all');
+  const primaryDeptOf = (m: (typeof members)[number]) => m.departments?.find((d) => d.isPrimary) ?? m.departments?.[0] ?? null;
+  const visibleMembers = useMemo(
+    () => (deptFilter === 'all' ? members : members.filter((m) => primaryDeptOf(m)?.id === deptFilter)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [members, deptFilter],
+  );
 
   const inProgressByUser = useMemo(() => {
     const map = new Map<string, { inProgress: number; completed: number }>();
@@ -139,21 +149,33 @@ export const TeamCollaborationPage: React.FC = () => {
             {currentWorkspace ? `工作区 · ${currentWorkspace.name}` : '实时协同状态'} · 成员负载把控与任务协同流
           </p>
         </div>
-        <button
-          onClick={() => {
-            if (!canManage) {
-              show('需要管理员权限才能邀请成员');
-              return;
-            }
-            setInviteOpen(true);
-          }}
-          disabled={!canManage}
-          title={canManage ? '邀请新成员加入当前工作区' : '仅管理员可邀请成员'}
-          className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <UserCheck className="w-4 h-4" />
-          邀请新成员
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* R2.1：部门筛选 */}
+          {departments.length > 0 && (
+            <LiquidSelect
+              variant="pill"
+              value={deptFilter}
+              onChange={setDeptFilter}
+              aria-label="部门筛选"
+              options={[{ value: 'all', label: '全部部门' }, ...departments.map((d) => ({ value: d.id, label: `${d.name}（${d.memberCount}）` }))]}
+            />
+          )}
+          <button
+            onClick={() => {
+              if (!canManage) {
+                show('需要管理员权限才能邀请成员');
+                return;
+              }
+              setInviteOpen(true);
+            }}
+            disabled={!canManage}
+            title={canManage ? '邀请新成员加入当前工作区' : '仅管理员可邀请成员'}
+            className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <UserCheck className="w-4 h-4" />
+            邀请新成员
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -163,7 +185,7 @@ export const TeamCollaborationPage: React.FC = () => {
             <SkeletonCards cards={3} />
           </div>
         )}
-        {members.map((member, idx) => {
+        {visibleMembers.map((member, idx) => {
           const stats = inProgressByUser.get(member.userId) ?? { inProgress: 0, completed: 0 };
           // P4-1：负荷饱和度 = 在办任务数相对最高者的归一化（真实数据，替代 ×10% 公式）
           const maxInProgress = Math.max(1, ...members.map((m) => inProgressByUser.get(m.userId)?.inProgress ?? 0));
@@ -198,11 +220,23 @@ export const TeamCollaborationPage: React.FC = () => {
                       <p className="text-[11px] text-white/40 truncate">{member.email}</p>
                     </div>
                   </div>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium shrink-0 border ${getRoleConfig(member.role).color} border-white/10`}
-                  >
-                    {getRoleConfig(member.role).label}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {/* R2.1：主属部门徽标 */}
+                    {primaryDeptOf(member) && (
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-medium border bg-sky-500/10 border-sky-400/25 text-sky-300 flex items-center gap-1"
+                        title={member.departments?.map((d) => d.name).join('、')}
+                      >
+                        <Network className="w-3 h-3" />
+                        {primaryDeptOf(member)!.name}
+                      </span>
+                    )}
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium shrink-0 border ${getRoleConfig(member.role).color} border-white/10`}
+                    >
+                      {getRoleConfig(member.role).label}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -257,6 +291,15 @@ export const TeamCollaborationPage: React.FC = () => {
               title="当前工作区暂无其他成员"
               description="邀请同事加入，开始协同管理任务、日程与文件吧"
               action={canManage ? { label: '邀请新成员', onClick: () => setInviteOpen(true) } : undefined}
+            />
+          </div>
+        )}
+        {members.length > 0 && visibleMembers.length === 0 && !isLoading && (
+          <div className="col-span-full">
+            <EmptyState
+              icon={<Network className="w-7 h-7" />}
+              title="该部门下暂无成员"
+              description="换个部门筛选，或在设置中心「组织架构」调整成员归属"
             />
           </div>
         )}

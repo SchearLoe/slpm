@@ -15,15 +15,27 @@ export const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: '请求过于频繁，请稍后再试（每分钟最多 10 次认证尝试）' },
+  // 触发时打点（运维可见；E2E 全量跑时可据此定位限流相关抖动）
+  handler: (req, res) => {
+    console.warn(`[rateLimit] auth ${req.ip} ${req.method} ${req.path}`);
+    res.status(429).json({ error: '请求过于频繁，请稍后再试（每分钟最多 10 次认证尝试）' });
+  },
 });
 
-// 通用 API：每个 IP 每分钟最多 300 次（正常使用足够，防爬虫/滥用）
+// 通用 API：每个 IP 每分钟最多 1000 次（防爬虫/滥用基础线）。
+// R2.1 调整：300/min 在数据密集页（看板/总览/工时统计每次进页聚合十几个接口）下，
+// 正常用户快速切页即可触顶；E2E 全量回归实测一轮触发 15 次 429，造成与限流无关的
+// 用例偶发失败。1000/min 对自托管团队工具仍是有效的滥用防护线。
 export const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 300,
+  max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: '请求过于频繁，请稍后再试' },
+  handler: (req, res) => {
+    console.warn(`[rateLimit] api ${req.ip} ${req.method} ${req.path}`);
+    res.status(429).json({ error: '请求过于频繁，请稍后再试' });
+  },
 });
 
 // P8 安全修复（MH2）：AI 调用按 token 计费且昂贵，须按用户独立限流。

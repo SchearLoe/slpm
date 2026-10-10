@@ -28,6 +28,8 @@ export interface UserSettings {
   notifyMention: boolean;
   notifyAssign: boolean;
   notifyDeadline: boolean;
+  // R2.0：关注动态（我关注的任务有状态变更/评论时通知）
+  notifyWatch: boolean;
 }
 
 export interface User {
@@ -59,6 +61,35 @@ export interface WorkspaceMember {
   avatar: string | null;
   email: string;
   role: WsRole;
+  // R2.1：部门归属（主属在前；无部门为空数组）
+  departments?: { id: string; name: string; isPrimary: boolean }[];
+}
+
+// ============ 组织架构（R2.1 部门/分组） ============
+
+export interface DepartmentMember {
+  userId: string;
+  name: string;
+  avatar: string | null;
+  isPrimary: boolean;
+}
+
+export interface Department {
+  id: string;
+  name: string;
+  parentId: string | null;
+  leader: { id: string; name: string; avatar: string | null } | null;
+  members: DepartmentMember[];
+  memberCount: number;
+}
+
+// 用户目录（system_admin 专用：组织架构分配成员的选择器数据源）
+export interface DirectoryUser {
+  id: string;
+  name: string;
+  avatar: string | null;
+  email: string;
+  departments: { id: string; name: string; isPrimary: boolean }[];
 }
 
 // ============ 后端任务 assignee（关系化外键） ============
@@ -110,6 +141,8 @@ export interface TaskItem {
   completionProgress?: number; // 0-100%
   // P10：归档（软删除，回收站可恢复）
   archived?: boolean;
+  // R2.0：任务关注者（创建者/被指派人自动关注；列表/详情均返回 user 摘要）
+  watchers?: { user: { id: string; name: string; avatar: string | null } }[];
 }
 
 export interface MetricCardData {
@@ -159,6 +192,8 @@ export interface FileRecord {
   uploader: { id: string; name: string; avatar: string | null };
   workspaceId: string;
   createdAt: string; // ISO
+  // R2.0：回收站软删除标记（null=正常；ISO=在回收站）
+  archivedAt?: string | null;
 }
 
 // ============ 文件版本历史（P1-6） ============
@@ -219,13 +254,16 @@ export interface KnowledgeArticle {
   workspaceId?: string;
   createdAt: string; // ISO
   updatedAt: string; // ISO
+  // R2.0：回收站软删除标记（null=正常；ISO=在回收站）
+  archivedAt?: string | null;
 }
 
 // ============ 通知 / 站内信（P1-4） ============
 // 消费 TaskComment.mentions（评论 @某人）+ 任务指派变更。
 // 顶栏铃铛按【收件人】维度汇总，与当前正在浏览的工作区无关。
 
-export type NotificationType = 'mention' | 'assign' | 'system';
+// 通知类型（R2.0 新增 watch=关注动态）
+export type NotificationType = 'mention' | 'assign' | 'watch' | 'system';
 
 export interface AppNotification {
   id: string;
@@ -351,6 +389,15 @@ export interface TaskChecklistItem {
   order: number;
   createdAt: string;
   updatedAt: string;
+}
+
+// ============ 节假日（R2.0 工作日历） ============
+
+export interface Holiday {
+  id: string;
+  date: string; // "YYYY-MM-DD" 本地日历日
+  name: string;
+  workspaceId: string | null; // null=全局假期（system_admin 维护）
 }
 
 // ============ 审计日志（P6-C） ============

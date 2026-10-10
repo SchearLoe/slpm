@@ -12,6 +12,7 @@ import { TagManageModal } from '@/components/modals/TagManageModal';
 import { motion } from 'framer-motion';
 import { useUpdateTask, useDeleteTask, useProductVersions, useWorkspaceMembers } from '@/lib/queries';
 import { apiError } from '@/lib/api';
+import { memberSelectOptions } from '@/lib/memberOptions';
 
 export const EditTaskModal: React.FC = () => {
   const { editingTask, setEditingTask, setSelectedTask, currentWorkspace, products } = useApp();
@@ -194,10 +195,8 @@ export const EditTaskModal: React.FC = () => {
               onChange={setAssigneeId}
               aria-label="负责人"
               options={(() => {
-                const opts = (membersQ.data ?? []).map((m) => ({
-                  value: m.userId,
-                  label: `${m.name}${m.userId === user?.id ? '（我）' : ''}`,
-                }));
+                // R2.1：按主属部门分组
+                const opts = memberSelectOptions(membersQ.data ?? [], user?.id);
                 // 当前负责人不在成员列表时兜底显示，避免回显丢失
                 const cur = editingTask?.assignee;
                 if (cur && 'id' in cur && cur.id && !opts.some((o) => o.value === cur.id)) {

@@ -22,6 +22,9 @@ import productDashboardRoutes from './routes/product-dashboard.routes.js';
 import tagRoutes from './routes/tag.routes.js';
 import auditRoutes from './routes/audit.routes.js';
 import timeLogRoutes from './routes/timelog.routes.js';
+import holidayRoutes from './routes/holiday.routes.js';
+import departmentRoutes from './routes/department.routes.js';
+import usersRoutes from './routes/users.routes.js';
 import { setupSocket } from './lib/ws.js';
 import { ensureSystemAdmin } from './lib/seed.js';
 import { errorHandler, notFound } from './middleware/error.js';
@@ -125,6 +128,11 @@ app.use('/api/products', productDashboardRoutes);
 app.use('/api/tags', tagRoutes);
 // R1.1：工时记录与统计
 app.use('/api/timelogs', timeLogRoutes);
+// R2.0：工作日历（节假日）
+app.use('/api/holidays', holidayRoutes);
+// R2.1：组织架构（部门）+ 用户目录
+app.use('/api/departments', departmentRoutes);
+app.use('/api/users', usersRoutes);
 // P6-C：审计日志（登录/成员变更/角色变更等）
 app.use('/api/audit', auditRoutes);
 

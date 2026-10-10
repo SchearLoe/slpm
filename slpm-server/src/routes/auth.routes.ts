@@ -65,6 +65,10 @@ const DEFAULT_SETTINGS = {
   glassBlur: 'ultra',
   colorMode: 'dark',
   enableConfetti: true,
+  notifyMention: true,
+  notifyAssign: true,
+  notifyDeadline: true,
+  notifyWatch: true,
 };
 
 // 脱敏后的用户对象（不含密码哈希）
@@ -80,6 +84,10 @@ function publicUser(u: {
     glassBlur: string;
     colorMode?: string;
     enableConfetti: boolean;
+    notifyMention?: boolean;
+    notifyAssign?: boolean;
+    notifyDeadline?: boolean;
+    notifyWatch?: boolean;
   } | null;
   memberships?: {
     id: string;
@@ -102,6 +110,11 @@ function publicUser(u: {
           glassBlur: s.glassBlur as 'standard' | 'ultra' | 'max',
           colorMode: (s.colorMode as 'dark' | 'light') ?? 'dark',
           enableConfetti: s.enableConfetti,
+          // R2.0：通知偏好随 /auth/me 一并下发（设置页初始化用）
+          notifyMention: s.notifyMention ?? true,
+          notifyAssign: s.notifyAssign ?? true,
+          notifyDeadline: s.notifyDeadline ?? true,
+          notifyWatch: s.notifyWatch ?? true,
         }
       : { ...DEFAULT_SETTINGS },
     // P1-2：返回用户所属的工作区列表（含每条的角色；P3 加产品线归属）

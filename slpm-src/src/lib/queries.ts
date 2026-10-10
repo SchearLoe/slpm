@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary } from '@/types';
+import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
 
 // ============ 任务 ============
 
@@ -123,6 +123,32 @@ export function useTasksWithDeps() {
     queryFn: async () => {
       const res = await api.get<{ tasks: TaskItem[] }>('/tasks?withDeps=true');
       return res.data.tasks;
+    },
+  });
+}
+
+// ==================== R2.0：任务关注（TaskWatcher） ====================
+
+// 关注/取关（watched=true 关注；false 取关）。成功后同步看板缓存的任务 watchers。
+export function useToggleWatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ taskId, watched }: { taskId: string; watched: boolean }) => {
+      const res = await api.request<{ ok: boolean; watched: boolean; watchers: { id: string; name: string; avatar: string | null }[] }>({
+        method: watched ? 'POST' : 'DELETE',
+        url: `/tasks/${taskId}/watch`,
+      });
+      return res.data;
+    },
+    onSuccess: (data, vars) => {
+      const watchers = data.watchers.map((user) => ({ user }));
+      qc.setQueryData<TaskItem[]>(TASKS_KEY, (old) =>
+        (old ?? []).map((t) => (t.id === vars.taskId ? { ...t, watchers } : t)),
+      );
+      qc.setQueryData<TaskItem[]>(['tasks-deps'], (old) =>
+        (old ?? []).map((t) => (t.id === vars.taskId ? { ...t, watchers } : t)),
+      );
+      qc.invalidateQueries({ queryKey: ['task', vars.taskId] });
     },
   });
 }
@@ -445,7 +471,7 @@ export function useToggleArticleStar() {
   });
 }
 
-// 删除文章
+// 删除文章（R2.0：移入回收站，可恢复）
 export function useDeleteArticle() {
   const qc = useQueryClient();
   return useMutation({
@@ -455,6 +481,49 @@ export function useDeleteArticle() {
     },
     onSuccess: (id) => {
       qc.setQueryData<KnowledgeArticle[]>(ARTICLES_KEY, (old) =>
+        (old ?? []).filter((a) => a.id !== id),
+      );
+      qc.invalidateQueries({ queryKey: ['articles-trash'] });
+    },
+  });
+}
+
+// R2.0：知识库回收站列表
+export function useArticleTrash() {
+  return useQuery({
+    queryKey: ['articles-trash'],
+    queryFn: async () => {
+      const res = await api.get<{ articles: KnowledgeArticle[] }>('/articles?trash=true');
+      return res.data.articles;
+    },
+  });
+}
+
+// R2.0：从回收站恢复文章
+export function useRestoreArticle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.post<{ article: KnowledgeArticle }>(`/articles/${id}/restore`);
+      return res.data.article;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['articles-trash'] });
+      qc.invalidateQueries({ queryKey: ARTICLES_KEY });
+    },
+  });
+}
+
+// R2.0：彻底删除文章（admin/pm，不可恢复）
+export function usePurgeArticle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/articles/${id}/purge`);
+      return id;
+    },
+    onSuccess: (id) => {
+      qc.setQueryData<KnowledgeArticle[]>(['articles-trash'], (old) =>
         (old ?? []).filter((a) => a.id !== id),
       );
     },
@@ -498,7 +567,7 @@ export function useUploadFile() {
   });
 }
 
-// 删除文件（DB 记录 + 磁盘文件）
+// 删除文件（R2.0：移入回收站，磁盘文件保留，可恢复）
 export function useDeleteFile() {
   const qc = useQueryClient();
   return useMutation({
@@ -508,6 +577,47 @@ export function useDeleteFile() {
     },
     onSuccess: (id) => {
       qc.setQueryData<FileRecord[]>(FILES_KEY, (old) => (old ?? []).filter((f) => f.id !== id));
+      qc.invalidateQueries({ queryKey: ['files-trash'] });
+    },
+  });
+}
+
+// R2.0：文件回收站列表
+export function useFileTrash() {
+  return useQuery({
+    queryKey: ['files-trash'],
+    queryFn: async () => {
+      const res = await api.get<{ files: FileRecord[] }>('/files?trash=true');
+      return res.data.files;
+    },
+  });
+}
+
+// R2.0：从回收站恢复文件
+export function useRestoreFile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.post<{ file: FileRecord }>(`/files/${id}/restore`);
+      return res.data.file;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['files-trash'] });
+      qc.invalidateQueries({ queryKey: FILES_KEY });
+    },
+  });
+}
+
+// R2.0：彻底删除文件（admin/pm，DB 记录 + 全部版本磁盘文件）
+export function usePurgeFile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/files/${id}/purge`);
+      return id;
+    },
+    onSuccess: (id) => {
+      qc.setQueryData<FileRecord[]>(['files-trash'], (old) => (old ?? []).filter((f) => f.id !== id));
     },
   });
 }
@@ -1294,5 +1404,117 @@ export function useAuditLogs(scope: 'global' | 'workspace', params?: { action?: 
       });
       return res.data;
     },
+  });
+}
+
+// ==================== R2.0：工作日历（节假日） ====================
+
+const HOLIDAYS_KEY = ['holidays'] as const;
+
+// 全局 + 当前工作区的节假日（数据量小，常驻缓存供甘特等工作日计算消费）
+export function useHolidays() {
+  return useQuery({
+    queryKey: HOLIDAYS_KEY,
+    queryFn: async () => {
+      const res = await api.get<{ holidays: Holiday[] }>('/holidays');
+      return res.data.holidays;
+    },
+  });
+}
+
+// 新增/覆盖假期（scope=global 仅 system_admin）
+export function useCreateHoliday() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { date: string; name?: string; scope?: 'workspace' | 'global' }) => {
+      const res = await api.post<{ holiday: Holiday }>('/holidays', input);
+      return res.data.holiday;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: HOLIDAYS_KEY });
+    },
+  });
+}
+
+// 删除假期（工作区行：admin/pm；全局行：system_admin）
+export function useDeleteHoliday() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/holidays/${id}`);
+      return id;
+    },
+    onSuccess: (id) => {
+      qc.setQueryData<Holiday[]>(HOLIDAYS_KEY, (old) => (old ?? []).filter((h) => h.id !== id));
+    },
+  });
+}
+
+// ==================== R2.1：组织架构（部门） ====================
+
+const DEPARTMENTS_KEY = ['departments'] as const;
+
+// 在职部门列表（前端组树；任何登录用户可读）
+export function useDepartments() {
+  return useQuery({
+    queryKey: DEPARTMENTS_KEY,
+    queryFn: async () => {
+      const res = await api.get<{ departments: Department[] }>('/departments');
+      return res.data.departments;
+    },
+  });
+}
+
+function invalidateDepartments(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: DEPARTMENTS_KEY });
+  // 部门变化影响成员接口的 departments 字段
+  qc.invalidateQueries({ queryKey: ['workspace-members'] });
+}
+
+// 新建部门（system_admin）
+export function useCreateDepartment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; parentId?: string | null; leaderId?: string | null; memberIds?: string[] }) => {
+      const res = await api.post<{ department: Department }>('/departments', input);
+      return res.data.department;
+    },
+    onSuccess: () => invalidateDepartments(qc),
+  });
+}
+
+// 编辑部门（改名/移动/换主管/调整成员；system_admin）
+export function useUpdateDepartment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...updates }: { id: string } & Partial<{ name: string; parentId: string | null; leaderId: string | null; memberIds: string[] }>) => {
+      const res = await api.patch<{ department: Department }>(`/departments/${id}`, updates);
+      return res.data.department;
+    },
+    onSuccess: () => invalidateDepartments(qc),
+  });
+}
+
+// 归档部门（软删除，归属保留；system_admin）
+export function useDeleteDepartment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/departments/${id}`);
+      return id;
+    },
+    onSuccess: () => invalidateDepartments(qc),
+  });
+}
+
+// 用户目录（system_admin：组织架构分配成员的选择器数据源）
+export function useDirectoryUsers() {
+  return useQuery({
+    queryKey: ['directory-users'],
+    queryFn: async () => {
+      const res = await api.get<{ users: DirectoryUser[] }>('/users');
+      return res.data.users;
+    },
+    retry: false, // 非管理员 403 不重试
   });
 }

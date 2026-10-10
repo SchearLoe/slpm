@@ -18,9 +18,9 @@ model User {
   email        String   @unique
   passwordHash String
   name         String
-  avatar       String?  // 首字母自动生成（如 BR），第二期支持真实头像
+  avatar       String? // 首字母自动生成（如 BR），第二期支持真实头像
   role         String   @default("成员") // 权限标识：system_admin | 成员（P7 安全修复：仅受信路径可写，禁止用户自改）
-  jobTitle     String?  // 职位展示字段（如 "前端工程师"，用户可自行修改；与权限 role 物理分离）
+  jobTitle     String? // 职位展示字段（如 "前端工程师"，用户可自行修改；与权限 role 物理分离）
   // P9 安全（H3）：令牌版本号。重置密码 / 主动注销时 +1，使所有已签发 JWT 立即失效。
   tokenVersion Int      @default(0)
   // P9 安全（L2）：当前有效的密码重置 nonce（一次性）。reset-password 校验后清空，防重放。
@@ -29,7 +29,7 @@ model User {
   updatedAt    DateTime @updatedAt
 
   // 关系：当前用户拥有的任务（创建者）
-  ownedTasks Task[] @relation("TaskOwner")
+  ownedTasks    Task[] @relation("TaskOwner")
   // 关系：分配给当前用户的任务
   assignedTasks Task[] @relation("TaskAssignee")
 
@@ -56,58 +56,64 @@ model User {
   notifications Notification[]
 
   // P3：创建的产品线
-  ownedProducts Product[] @relation("ProductOwner")
+  ownedProducts    Product[]        @relation("ProductOwner")
   // P6-C：审计日志（作为操作者）
-  auditLogs AuditLog[] @relation("AuditLogActor")
+  auditLogs        AuditLog[]       @relation("AuditLogActor")
   // P7-C：关注的任务
-  watchingTasks TaskWatcher[] @relation("TaskWatcherUser")
+  watchingTasks    TaskWatcher[]    @relation("TaskWatcherUser")
   // R1.1：登记的工时
-  timeLogs TimeLog[] @relation("TimeLogUser")
+  timeLogs         TimeLog[]        @relation("TimeLogUser")
   // R1.1：经手审批的工时（approver）
-  approvedTimeLogs TimeLog[] @relation("TimeLogApprover")
+  approvedTimeLogs TimeLog[]        @relation("TimeLogApprover")
+  // R2.1：部门归属（多对多，isPrimary 标主属部门）
+  departments      UserDepartment[]
+  // R2.1：担任主管的部门
+  ledDepartments   Department[]     @relation("DepartmentLeader")
 }
 
 model UserSettings {
-  id             String  @id @default(cuid())
-  userId         String  @unique
-  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accentColor    String  @default("emerald") // emerald | cyan | purple
-  glassBlur      String  @default("ultra") // standard | ultra | max
-  colorMode      String  @default("dark") // dark | light（P12：亮色主题）
-  enableConfetti Boolean @default(true)
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accentColor    String   @default("emerald") // emerald | cyan | purple
+  glassBlur      String   @default("ultra") // standard | ultra | max
+  colorMode      String   @default("dark") // dark | light（P12：亮色主题）
+  enableConfetti Boolean  @default(true)
   // P4-2：通知偏好（后端 notify.ts 按收件人设置过滤）
-  notifyMention  Boolean @default(true) // @ 提及
-  notifyAssign   Boolean @default(true) // 任务指派
-  notifyDeadline Boolean @default(true) // 截止提醒（预留）
+  notifyMention  Boolean  @default(true) // @ 提及
+  notifyAssign   Boolean  @default(true) // 任务指派
+  notifyDeadline Boolean  @default(true) // 截止提醒（预留）
+  // R2.0：关注动态（我关注的任务有状态变更/评论时通知）
+  notifyWatch    Boolean  @default(true)
   updatedAt      DateTime @updatedAt
 }
 
 // ============ 任务 ============
 
 model Task {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   title       String
-  description String   @default("")
+  description String    @default("")
   // 阶段（标准化枚举值，原 demo 的中文）
-  phase       String   @default("需求评审") // 需求评审 | 产品设计 | 开发实现 | 测试验证
+  phase       String    @default("需求评审") // 需求评审 | 产品设计 | 开发实现 | 测试验证
   // 优先级（标准化，剔除原 demo 里 '高优先级'/'紧急' 等杂质值）
-  priority    String   @default("中") // 高 | 中 | 低
-  status      String   @default("进行中") // 进行中 | 已完成 | 待处理 | 已延期
+  priority    String    @default("中") // 高 | 中 | 低
+  status      String    @default("进行中") // 进行中 | 已完成 | 待处理 | 已延期
   deadline    DateTime?
   // P1-6：甘特图 + 任务依赖
-  startDate   DateTime?             // 甘特起始日（无此值则不显示条）
-  milestone   Boolean  @default(false)
-  parentId    String?               // 父任务（自引用，子任务展示层级）
-  parent      Task?    @relation("TaskHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  startDate   DateTime? // 甘特起始日（无此值则不显示条）
+  milestone   Boolean   @default(false)
+  parentId    String? // 父任务（自引用，子任务展示层级）
+  parent      Task?     @relation("TaskHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   tags        String[] // PostgreSQL 原生数组
 
   // 关系化：指派人从原 demo 的嵌入式对象改为外键
   assigneeId String?
-  assignee   User?    @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assignee   User?   @relation("TaskAssignee", fields: [assigneeId], references: [id])
 
   // 创建者（所有者）—— 为团队版多租户隔离埋伏笔
   ownerId String
-  owner   User    @relation("TaskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner   User   @relation("TaskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
   // P1-2：所属工作区（backfill 后改为 NOT NULL）
   workspaceId String
@@ -120,39 +126,38 @@ model Task {
   // P4-2：预估工时（小时，燃尽图/负荷统计用）
   estimatedHours Float?
   // P7-A：实际已记录工时（小时，估时偏差分析用；由 TimeLog 增删改自动重算）
-  spentHours Float @default(0)
+  spentHours     Float   @default(0)
   // P7-B：归档标记（true 则从默认列表/看板隐藏，仍可通过筛选访问）
-  archived Boolean @default(false)
+  archived       Boolean @default(false)
   // R1.1：工时锁 —— 任务完成时自动上锁；PM/Admin 可解锁补录
-  timeLocked Boolean @default(false)
+  timeLocked     Boolean @default(false)
   // R1.3：工作区内自增业务编号（展示为 T-{number}，替代 cuid 的可读标识）
-  number Int?
-
-  @@unique([workspaceId, number])
+  number         Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // P1-1：反向关系（任务删除时级联清理评论/活动）
+  comments   TaskComment[]
+  activities TaskActivity[]
+  // P1-6：任务依赖 + 层级
+  children   Task[]              @relation("TaskHierarchy")
+  blockedBy  TaskDependency[]    @relation("BlockedBy")
+  blocks     TaskDependency[]    @relation("Blocks")
+  // P6-B：任务清单子项（Checklist）
+  checklist  TaskChecklistItem[]
+  // P7-C：任务关注者（Watcher，订阅状态变更通知）
+  watchers   TaskWatcher[]
+  // R1.1：工时记录
+  timeLogs   TimeLog[]
+
+  @@unique([workspaceId, number])
   @@index([ownerId])
   @@index([assigneeId])
   @@index([status])
   @@index([phase])
   @@index([workspaceId])
   @@index([archived])
-
-  // P1-1：反向关系（任务删除时级联清理评论/活动）
-  comments   TaskComment[]
-  activities TaskActivity[]
-  // P1-6：任务依赖 + 层级
-  children   Task[]           @relation("TaskHierarchy")
-  blockedBy  TaskDependency[] @relation("BlockedBy")
-  blocks     TaskDependency[] @relation("Blocks")
-  // P6-B：任务清单子项（Checklist）
-  checklist TaskChecklistItem[]
-  // P7-C：任务关注者（Watcher，订阅状态变更通知）
-  watchers TaskWatcher[]
-  // R1.1：工时记录
-  timeLogs TimeLog[]
 }
 
 // ============ 任务清单子项（P6-B Checklist） ============
@@ -162,7 +167,7 @@ model TaskChecklistItem {
   id        String   @id @default(cuid())
   taskId    String
   task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  content   String   // 待办内容
+  content   String // 待办内容
   done      Boolean  @default(false)
   order     Int      @default(0) // 排序（数值小在前）
   createdAt DateTime @default(now())
@@ -194,7 +199,7 @@ model TaskComment {
   task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   authorId  String
   author    User     @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  body      String   // 正文（纯文本，前端做 @ 高亮）
+  body      String // 正文（纯文本，前端做 @ 高亮）
   mentions  String[] // 解析自 body 的 @ 用户名数组（为通知系统预留）
   createdAt DateTime @default(now())
 
@@ -211,8 +216,8 @@ model TaskActivity {
   task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   actorId   String
   actor     User     @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: Cascade)
-  action    String   // 创建任务 | 完成任务 | 更新字段 | 发表评论
-  detail    String?  // 变更详情，如 "优先级：中 → 高"
+  action    String // 创建任务 | 完成任务 | 更新字段 | 发表评论
+  detail    String? // 变更详情，如 "优先级：中 → 高"
   createdAt DateTime @default(now())
 
   @@index([taskId])
@@ -235,22 +240,22 @@ model TaskDependency {
 // ============ 日程 ============
 
 model ScheduleEvent {
-  id        String  @id @default(cuid())
-  title     String
+  id         String   @id @default(cuid())
+  title      String
   // 真实时间戳，替代原 demo 的 startHour/day 字符串模型
   // 解决原版"只能 5 月"的硬编码问题，支持任意月份/年份
-  startTime DateTime
-  endTime   DateTime
-  location  String?
-  priority  String  @default("中") // 高 | 中 | 低
-  attendees String[] // 参会人姓名（第二期改为 User 外键）
-  status    String  @default("待开始") // 待开始 | 进行中 | 已结束
+  startTime  DateTime
+  endTime    DateTime
+  location   String?
+  priority   String   @default("中") // 高 | 中 | 低
+  attendees  String[] // 参会人姓名（第二期改为 User 外键）
+  status     String   @default("待开始") // 待开始 | 进行中 | 已结束
   // P11-3：周期性日程 —— none | daily | weekly | biweekly | monthly
   // 查询时按月窗口展开为虚拟场次（只存一份模板）
-  recurrence String @default("none")
+  recurrence String   @default("none")
 
   ownerId String
-  owner   User    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   // P1-2：所属工作区（backfill 后改为 NOT NULL）
   workspaceId String
@@ -273,10 +278,10 @@ model Product {
   slug        String   @unique // URL 友好标识（cuid 兜底唯一）
   description String   @default("")
   // P3：产品负责人（创建者，自动拥有产品级管理权）
-  ownerId String
-  owner   User   @relation("ProductOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  ownerId     String
+  owner       User     @relation("ProductOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   // P3：产品线下的项目（工作区）与版本
   workspaces Workspace[]
@@ -284,19 +289,19 @@ model Product {
 }
 
 model ProductVersion {
-  id          String   @id @default(cuid())
-  productId   String
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name        String   // 如 v2.1.0
-  description String   @default("")
+  id           String    @id @default(cuid())
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name         String // 如 v2.1.0
+  description  String    @default("")
   // P4-2：发布说明（Release Notes，已发布版本展示）
-  releaseNotes String  @default("")
-  status      String   @default("planning") // planning | in_progress | released | archived
-  startDate   DateTime?
-  releaseDate DateTime?
-  order       Int      @default(0) // 手动排序（数值小在前）
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  releaseNotes String    @default("")
+  status       String    @default("planning") // planning | in_progress | released | archived
+  startDate    DateTime?
+  releaseDate  DateTime?
+  order        Int       @default(0) // 手动排序（数值小在前）
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   // P3：关联到该版本的任务（可空，任务可无版本）
   tasks Task[]
@@ -318,19 +323,21 @@ model Workspace {
   productId String?
   product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
-  members   WorkspaceMember[]
-  tasks     Task[]
-  schedules ScheduleEvent[]
-  articles  KnowledgeArticle[]
-  files     FileRecord[]
+  members       WorkspaceMember[]
+  tasks         Task[]
+  schedules     ScheduleEvent[]
+  articles      KnowledgeArticle[]
+  files         FileRecord[]
   // P1-4：工作区内产生的通知
   notifications Notification[]
   // P6-A：工作区标签库
-  tags Tag[]
+  tags          Tag[]
   // R1.3：任务编号发号器（创建任务时 +1，任务取该值作为业务编号）
-  taskSeq Int @default(0)
+  taskSeq       Int                @default(0)
   // R1.1：工作区内工时记录
-  timeLogs TimeLog[]
+  timeLogs      TimeLog[]
+  // R2.0：工作区节假日（工作日历；全局假期 workspaceId 为空，走独立关系）
+  holidays      Holiday[]
 }
 
 // ============ 标签（P6-A：工作区级标签库 + 颜色） ============
@@ -338,14 +345,14 @@ model Workspace {
 // 单独建表而非嵌入任务，是为了支持标签的颜色/重命名（一处改全局生效）。
 
 model Tag {
-  id          String   @id @default(cuid())
-  name        String   // 标签名（任务 tags 数组里的值即此 name）
-  color       String   @default("emerald") // 颜色 key（emerald/cyan/purple/...，前端映射色板）
+  id          String    @id @default(cuid())
+  name        String // 标签名（任务 tags 数组里的值即此 name）
+  color       String    @default("emerald") // 颜色 key（emerald/cyan/purple/...，前端映射色板）
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdBy   String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@unique([workspaceId, name]) // 同一工作区内标签名唯一
   @@index([workspaceId])
@@ -367,59 +374,67 @@ model WorkspaceMember {
 // ============ 知识库文章（P1-3） ============
 
 model KnowledgeArticle {
-  id          String   @id @default(cuid())
-  title       String
-  body        String   @default("") // 正文（纯文本/markdown，前端展示）
-  category    String   @default("UI/UX 规范") // UI/UX 规范 | 技术架构 | 团队流程 | 质量保障
+  id           String   @id @default(cuid())
+  title        String
+  body         String   @default("") // 正文（纯文本/markdown，前端展示）
+  category     String   @default("UI/UX 规范") // UI/UX 规范 | 技术架构 | 团队流程 | 质量保障
   starredByIds String[] @default([]) // 收藏该文章的用户 id 列表（PG 原生数组）
-  views       Int      @default(0) // 浏览量（发布时初始为 1）
-  pinned      Boolean  @default(false) // 是否置顶（工作区内唯一置顶可选，这里仅作标记）
+  views        Int      @default(0) // 浏览量（发布时初始为 1）
+  pinned       Boolean  @default(false) // 是否置顶（工作区内唯一置顶可选，这里仅作标记）
 
   // 作者（创建者）外键
   authorId String
-  author   User    @relation("KnowledgeArticleAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  author   User   @relation("KnowledgeArticleAuthor", fields: [authorId], references: [id], onDelete: Cascade)
 
   // P1-3：所属工作区（与 Task/Schedule 一致的多租户隔离）
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  // R2.0：回收站软删除标记（null=正常；非 null=在回收站，可恢复）
+  archivedAt DateTime?
+  archivedBy String?
 
   @@index([workspaceId])
   @@index([authorId])
   @@index([category])
+  @@index([archivedAt])
 }
 
 // ============ 文件记录（P1-3 真实文件上传） ============
 
 model FileRecord {
-  id           String   @id @default(cuid())
-  title        String // 用户填的标题（默认用原始文件名）
-  originalName String // 原始文件名
-  mimeType     String
-  size         Int // 字节数
-  storagePath  String // uploads/<workspaceId>/<uuid>.<ext> 相对路径
-  category     String   @default("通用文档")
-  tags         String[] @default([])
-  uploaderId   String
-  uploader     User      @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
-  workspaceId  String
-  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdAt    DateTime  @default(now())
+  id             String    @id @default(cuid())
+  title          String // 用户填的标题（默认用原始文件名）
+  originalName   String // 原始文件名
+  mimeType       String
+  size           Int // 字节数
+  storagePath    String // uploads/<workspaceId>/<uuid>.<ext> 相对路径
+  category       String    @default("通用文档")
+  tags           String[]  @default([])
+  uploaderId     String
+  uploader       User      @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt      DateTime  @default(now())
   // P1-6：版本号（同名文件重传时递增，旧记录存 FileVersion）
-  currentVersion Int      @default(1)
+  currentVersion Int       @default(1)
+  // R2.0：回收站软删除标记（null=正常；非 null=在回收站，彻底删除时才清磁盘）
+  archivedAt     DateTime?
+  archivedBy     String? // 移入回收站的操作者
 
-  versions     FileVersion[]
+  versions FileVersion[]
 
   @@index([workspaceId])
   @@index([uploaderId])
+  @@index([archivedAt])
 }
 
 // ============ 文件版本历史（P1-6） ============
 
 model FileVersion {
-  id           String   @id @default(cuid())
+  id           String     @id @default(cuid())
   fileId       String
   file         FileRecord @relation(fields: [fileId], references: [id], onDelete: Cascade)
   version      Int
@@ -427,10 +442,10 @@ model FileVersion {
   mimeType     String
   size         Int
   storagePath  String
-  createdAt    DateTime @default(now())
+  createdAt    DateTime   @default(now())
 
-  @@index([fileId])
   @@unique([fileId, version])
+  @@index([fileId])
 }
 
 // ============ 通知（P1-4 站内信） ============
@@ -438,9 +453,9 @@ model FileVersion {
 // 本期不做 WebSocket，前端用短轮询拉取（refetchInterval）。
 
 model Notification {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   userId      String // 收件人（被 @ 或被指派的人）
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   // 触发来源的工作区（便于将来按工作区过滤；本期按用户全局收发）
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -449,8 +464,8 @@ model Notification {
   body        String? // 展示正文摘要（如评论片段）
   // 点击跳转目标（前端用它 deep-link 到对应任务）
   taskId      String?
-  read        Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  read        Boolean   @default(false)
+  createdAt   DateTime  @default(now())
 
   @@index([userId])
   @@index([userId, read])
@@ -492,26 +507,80 @@ model AiUsageRecord {
 // 审批：PM/Admin 按人按月批量确认（approvedBy/approvedAt 置值）；驳回则清空允许改。
 
 model TimeLog {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   taskId      String
-  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  userId      String   // 工时归属人（干活的成员，默认创建者本人）
-  user        User     @relation("TimeLogUser", fields: [userId], references: [id], onDelete: Cascade)
-  date        String   @db.VarChar(10) // "YYYY-MM-DD"
-  hours       Float    // 小时数（0.25 ~ 24）
-  note        String   @default("")
+  userId      String // 工时归属人（干活的成员，默认创建者本人）
+  user        User      @relation("TimeLogUser", fields: [userId], references: [id], onDelete: Cascade)
+  date        String    @db.VarChar(10) // "YYYY-MM-DD"
+  hours       Float // 小时数（0.25 ~ 24）
+  note        String    @default("")
   // 月度确认（轻审批）：PM/Admin 批量批准后置值；驳回清空
   approvedBy  String?
-  approver    User?    @relation("TimeLogApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
+  approver    User?     @relation("TimeLogApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
   approvedAt  DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([taskId])
   @@index([workspaceId, userId, date])
   @@index([date])
+}
+
+// ============ 节假日（R2.0 工作日历） ============
+// date 存 "YYYY-MM-DD" 本地日历日字符串（同 TimeLog 的 P13 教训：规避 datetime→UTC 漂移）。
+// 全局假期 workspaceId 为空（仅 system_admin 可维护），工作区假期覆盖全局同名日期。
+
+model Holiday {
+  id          String     @id @default(cuid())
+  date        String     @db.VarChar(10) // "YYYY-MM-DD"
+  name        String     @default("") // 如「春节」
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy   String
+  createdAt   DateTime   @default(now())
+
+  @@index([date])
+  @@index([workspaceId])
+}
+
+// ============ 组织架构（R2.1 部门/分组） ============
+// 部门是组织级概念（不挂工作区）：人员检索、权限、成本归集的组织维度。
+// 软删除（archivedAt）+ 归属关联保留，为「工时按当时部门归集」的历史快照留路。
+// 部门主管（leaderId）可看本部门成员的工时与负荷（R3 领导看板的数据地基）。
+
+model Department {
+  id         String       @id @default(cuid())
+  name       String       @db.VarChar(60)
+  parentId   String?
+  parent     Department?  @relation("DeptTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children   Department[] @relation("DeptTree")
+  leaderId   String?
+  leader     User?        @relation("DepartmentLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  archivedAt DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  members UserDepartment[]
+
+  @@index([parentId])
+  @@index([leaderId])
+}
+
+// 用户-部门归属（关联表同时覆盖主属与兼职多部门）
+model UserDepartment {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  isPrimary    Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+
+  @@unique([userId, departmentId])
+  @@index([departmentId])
 }
 
 // ============ 审计日志（P6-C：系统级操作记录） ============
@@ -520,14 +589,14 @@ model TimeLog {
 
 model AuditLog {
   id          String   @id @default(cuid())
-  actorId     String?  // 操作者（系统自动事件可为 null）
+  actorId     String? // 操作者（系统自动事件可为 null）
   actor       User?    @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
-  action      String   // 动作类别（login/logout/member_invite/role_change/product_create/...）
-  target      String   // 操作目标摘要（如 "工作区 X 邀请 user@x"）
-  ip          String?  // 请求 IP（best-effort）
-  userAgent   String?  // UA 摘要
-  workspaceId String?  // 工作区上下文（系统级操作可空）
-  metadata    Json?    // 附加结构化信息（before/after 等）
+  action      String // 动作类别（login/logout/member_invite/role_change/product_create/...）
+  target      String // 操作目标摘要（如 "工作区 X 邀请 user@x"）
+  ip          String? // 请求 IP（best-effort）
+  userAgent   String? // UA 摘要
+  workspaceId String? // 工作区上下文（系统级操作可空）
+  metadata    Json? // 附加结构化信息（before/after 等）
   createdAt   DateTime @default(now())
 
   @@index([actorId])

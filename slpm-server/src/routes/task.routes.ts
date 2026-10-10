@@ -4,10 +4,24 @@ import { prisma } from '../lib/prisma.js';
 import { asyncHandler, requireAuth } from '../middleware/auth.js';
 import { requireWorkspace } from '../middleware/workspace.js';
 import { ApiError } from '../middleware/error.js';
-import { notifyMentions, notifyAssignment } from '../lib/notify.js';
+import { notifyMentions, notifyAssignment, notifyWatchers } from '../lib/notify.js';
 import { writeAudit } from '../lib/audit.js';
 
 const router = Router();
+
+// R2.0：关注者展示 shape（列表/详情共用：watchers 带 user 的 id/name/avatar）
+const WATCHERS_INCLUDE = {
+  watchers: { select: { user: { select: { id: true, name: true, avatar: true } } } },
+} as const;
+
+// R2.0：自动关注 —— 创建者与被指派人默认订阅任务动态（skipDuplicates 幂等）
+async function autoWatch(taskId: string, userIds: (string | null | undefined)[]): Promise<void> {
+  const ids = [...new Set(userIds.filter((id): id is string => !!id))];
+  if (ids.length === 0) return;
+  await prisma.taskWatcher
+    .createMany({ data: ids.map((userId) => ({ taskId, userId })), skipDuplicates: true })
+    .catch((e) => console.error('[autoWatch] 写关注失败:', e));
+}
 
 // P9 安全（H2/H4）：校验一组任务 id 是否全部属于当前工作区（防跨租户通过 parentId/blockIds
 // 建立引用从而窃取其它工作区任务标题/状态）。返回通过校验的合法 id 列表。
@@ -119,6 +133,7 @@ router.get(
         skip: (page - 1) * pageSize,
         include: {
           assignee: { select: { id: true, name: true, avatar: true, role: true } },
+          ...WATCHERS_INCLUDE,
           ...(withDeps ? {
             parent: { select: { id: true, title: true, status: true } },
             children: { select: { id: true, title: true, status: true } },
@@ -150,6 +165,7 @@ router.get(
         blocks: { include: { task: { select: { id: true, title: true, status: true } } } },
         productVersion: { select: { id: true, name: true, status: true } },
         workspace: { select: { id: true, name: true } },
+        ...WATCHERS_INCLUDE,
       },
     });
     if (!task) throw new ApiError(404, '任务不存在');
@@ -221,7 +237,10 @@ router.post(
           estimatedHours: d.estimatedHours ?? null, // P4-2：预估工时（可选）
           number: ws.taskSeq, // R1.3：业务编号
         },
-        include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
+        include: {
+          assignee: { select: { id: true, name: true, avatar: true, role: true } },
+          ...WATCHERS_INCLUDE,
+        },
       });
     });
 
@@ -241,10 +260,22 @@ router.post(
       .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '创建任务' } })
       .catch(() => {});
 
+    // R2.0：创建者与被指派人自动关注（关注者后续收状态/评论动态）
+    await autoWatch(task.id, [req.user!.sub, task.assigneeId]);
+
+    // R2.0：autoWatch 在事务外执行，重查一次让响应带上 watchers（前端乐观缓存依赖它）
+    const full = await prisma.task.findUnique({
+      where: { id: task.id },
+      include: {
+        assignee: { select: { id: true, name: true, avatar: true, role: true } },
+        ...WATCHERS_INCLUDE,
+      },
+    });
+
     // P1-4：新建任务指派给了别人 → 通知该负责人（异步）
     notifyAssignment(task.id, req.workspace!.id, req.user!.sub, null, task.assigneeId ?? null).catch(() => {});
 
-    res.status(201).json({ task });
+    res.status(201).json({ task: full ?? task });
   }),
 );
 
@@ -310,7 +341,10 @@ router.patch(
     const task = await prisma.task.update({
       where: { id: req.params.id, workspaceId: req.workspace!.id }, // P1-2：工作区内任务
       data,
-      include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
+      include: {
+        assignee: { select: { id: true, name: true, avatar: true, role: true } },
+        ...WATCHERS_INCLUDE,
+      },
     });
 
     // P1-1：对每个实际变更字段生成一条活动记录
@@ -329,11 +363,28 @@ router.patch(
             data: { taskId: task.id, actorId: req.user!.sub, action: '更新字段', detail: changes.join('，') },
           })
           .catch(() => {});
+
+        // R2.0：关键动态（状态/阶段/优先级/截止日）变更 → 通知关注者
+        const watchFields = ['status', 'phase', 'priority', 'deadline'];
+        if (changedKeys.some((k) => watchFields.includes(k))) {
+          const actor = await prisma.user
+            .findUnique({ where: { id: req.user!.sub }, select: { name: true } })
+            .catch(() => null);
+          notifyWatchers(
+            task.id,
+            req.workspace!.id,
+            req.user!.sub,
+            `${actor?.name ?? '有人'} 更新了任务`,
+            changes.join('，'),
+          ).catch(() => {});
+        }
       }
 
       // P1-4：指派变更 → 通知新负责人（异步，失败不影响编辑）
       if (changedKeys.includes('assigneeId')) {
         const oldAssignee = (before as Record<string, unknown>).assigneeId as string | null;
+        // R2.0：新负责人自动关注
+        await autoWatch(task.id, [task.assigneeId]);
         notifyAssignment(task.id, req.workspace!.id, req.user!.sub, oldAssignee, task.assigneeId ?? null).catch(() => {});
       }
     }
@@ -362,12 +413,22 @@ router.patch(
     const task = await prisma.task.update({
       where: { id: req.params.id, workspaceId: req.workspace!.id },
       data: { status: '已完成', timeLocked: true }, // R1.1：完成即锁工时，防事后篡改
-      include: { assignee: { select: { id: true, name: true, avatar: true, role: true } } },
+      include: {
+        assignee: { select: { id: true, name: true, avatar: true, role: true } },
+        ...WATCHERS_INCLUDE,
+      },
     });
     // P1-1：写「完成任务」活动
     await prisma.taskActivity
       .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '完成任务' } })
       .catch(() => {});
+    // R2.0：完成动态通知关注者
+    {
+      const actor = await prisma.user
+        .findUnique({ where: { id: req.user!.sub }, select: { name: true } })
+        .catch(() => null);
+      notifyWatchers(task.id, req.workspace!.id, req.user!.sub, `${actor?.name ?? '有人'} 完成了任务`).catch(() => {});
+    }
     res.json({ task });
   }),
 );
@@ -430,6 +491,66 @@ router.patch(
       })
       .catch(() => {});
     res.json({ task });
+  }),
+);
+
+// ==================== R2.0：任务关注（TaskWatcher 激活） ====================
+
+// ---- POST /api/tasks/:id/watch —— 关注任务（任何工作区成员；幂等）----
+router.post(
+  '/:id/watch',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    const task = await prisma.task.findFirst({
+      where: { id: req.params.id, workspaceId: req.workspace!.id },
+      select: { id: true },
+    });
+    if (!task) throw new ApiError(404, '任务不存在');
+
+    await prisma.taskWatcher.upsert({
+      where: { taskId_userId: { taskId: task.id, userId: req.user!.sub } },
+      create: { taskId: task.id, userId: req.user!.sub },
+      update: {},
+    });
+    await prisma.taskActivity
+      .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '关注了任务' } })
+      .catch(() => {});
+
+    const watchers = await prisma.taskWatcher.findMany({
+      where: { taskId: task.id },
+      select: { user: { select: { id: true, name: true, avatar: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json({ ok: true, watched: true, watchers: watchers.map((w) => w.user) });
+  }),
+);
+
+// ---- DELETE /api/tasks/:id/watch —— 取消关注 ----
+router.delete(
+  '/:id/watch',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    const task = await prisma.task.findFirst({
+      where: { id: req.params.id, workspaceId: req.workspace!.id },
+      select: { id: true },
+    });
+    if (!task) throw new ApiError(404, '任务不存在');
+
+    await prisma.taskWatcher.deleteMany({
+      where: { taskId: task.id, userId: req.user!.sub },
+    });
+    await prisma.taskActivity
+      .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '取消了关注' } })
+      .catch(() => {});
+
+    const watchers = await prisma.taskWatcher.findMany({
+      where: { taskId: task.id },
+      select: { user: { select: { id: true, name: true, avatar: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json({ ok: true, watched: false, watchers: watchers.map((w) => w.user) });
   }),
 );
 
@@ -704,6 +825,29 @@ router.post(
 
     // P1-4：给被 @ 的成员发站内信通知（异步，失败不影响评论）
     notifyMentions(comment.taskId, req.workspace!.id, authorId, mentions, comment.body).catch(() => {});
+
+    // R2.0：关注者收评论动态（被 @ 者已由上方通道通知，不重复打扰）
+    {
+      const mentionedMembers = mentions.length
+        ? await prisma.workspaceMember
+            .findMany({
+              where: { workspaceId: req.workspace!.id, user: { name: { in: mentions } } },
+              select: { userId: true },
+            })
+            .catch(() => [])
+        : [];
+      const actor = await prisma.user
+        .findUnique({ where: { id: authorId }, select: { name: true } })
+        .catch(() => null);
+      notifyWatchers(
+        comment.taskId,
+        req.workspace!.id,
+        authorId,
+        `${actor?.name ?? '有人'} 评论了任务`,
+        comment.body,
+        mentionedMembers.map((m) => m.userId),
+      ).catch(() => {});
+    }
 
     res.status(201).json({ comment });
   }),

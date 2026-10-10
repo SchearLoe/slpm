@@ -1,4 +1,5 @@
 import { test, expect, Page, APIRequestContext } from '@playwright/test';
+import { cacheToken, cachedLogin, cachedToken } from './helpers/auth';
 
 /**
  * R1 专属回归：任务编号 T-x、工时登记闭环、工时统计页、负责人选择/改派、
@@ -22,20 +23,25 @@ async function register(page: Page, email: string, name: string) {
   await page.waitForURL(/\/tasks|\/overview|\/product/, { timeout: 15000 });
 }
 
-const tokenCache = new Map<string, string>();
-
 async function loginFast(page: Page, request: APIRequestContext, email: string, password = ROLE_PASSWORD) {
-  let token = tokenCache.get(email);
-  if (!token) {
-    const res = await request.post('http://localhost:8080/api/auth/login', { data: { email, password } });
-    if (!res.ok()) throw new Error(`login failed: ${res.status()}`);
-    token = (await res.json()).token;
-    tokenCache.set(email, token);
-  }
+  const token = await cachedLogin(request, email, password);
   await page.goto('/login');
   await page.evaluate((t) => localStorage.setItem('slpm_token', t), token);
   await page.goto('/tasks');
   await page.waitForTimeout(600);
+}
+
+// R2.1 限流优化：认证接口每分钟 10 次。本文件的 UI 注册用例共用一个账号 ——
+// 首个用例走真实 UI 注册（覆盖注册表单流程）并缓存 token，后续用例注入复用。
+const SHARED_EMAIL = `r1shared_${Date.now().toString(36)}@test.local`;
+async function loginShared(page: Page, request: APIRequestContext) {
+  if (!cachedToken(SHARED_EMAIL)) {
+    await register(page, SHARED_EMAIL, 'R1共用用户');
+    const token = await page.evaluate(() => localStorage.getItem('slpm_token'));
+    if (token) cacheToken(SHARED_EMAIL, token);
+    return;
+  }
+  await loginFast(page, request, SHARED_EMAIL, PASSWORD);
 }
 
 async function switchWorkspace(page: Page, name: string) {
@@ -65,8 +71,8 @@ async function createTaskViaUI(page: Page, title: string) {
 }
 
 test.describe('R1 任务编号', () => {
-  test('任务卡片与详情展示业务编号 T-x', async ({ page }) => {
-    await register(page, unique('num'), '编号测试员');
+  test('任务卡片与详情展示业务编号 T-x', async ({ page, request }) => {
+    await loginShared(page, request);
     await createTaskViaUI(page, `编号验证任务_${Date.now().toString(36)}`);
     // 看板卡片展示 T- 数字编号（不再是 cuid）
     await expect(page.locator('body')).toContainText(/T-\d+/);
@@ -79,8 +85,8 @@ test.describe('R1 任务编号', () => {
 });
 
 test.describe('R1 工时闭环', () => {
-  test('任务详情登记工时 → 列表出现待确认记录', async ({ page }) => {
-    await register(page, unique('log'), '工时测试员');
+  test('任务详情登记工时 → 列表出现待确认记录', async ({ page, request }) => {
+    await loginShared(page, request);
     await createTaskViaUI(page, `工时登记任务_${Date.now().toString(36)}`);
     await page.locator('body').getByText(/工时登记任务_/).first().click();
     await page.waitForTimeout(400);
@@ -129,8 +135,8 @@ test.describe('R1 指派体验', () => {
     await expect(selfBtn).toBeDisabled();
   });
 
-  test('批量操作按钮为「回收站」（可恢复）', async ({ page }) => {
-    await register(page, unique('batch'), '批量测试员');
+  test('批量操作按钮为「回收站」（可恢复）', async ({ page, request }) => {
+    await loginShared(page, request);
     await createTaskViaUI(page, `批量归档任务A_${Date.now().toString(36)}`);
     await createTaskViaUI(page, `批量归档任务B_${Date.now().toString(36)}`);
     await page.getByRole('button', { name: '批量', exact: true }).click();
