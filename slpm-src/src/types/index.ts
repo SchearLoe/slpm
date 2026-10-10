@@ -344,6 +344,8 @@ export const taskNumber = (t: { number?: number | null }): string => `T-${t.numb
 export interface TimeLogSummary {
   month: string;
   week: { start: string; end: string };
+  // R2.4：数据口径 —— all=全员（PM/Admin）；department=本人+本部门成员（部门主管）；self=仅本人
+  scope: 'all' | 'department' | 'self';
   totals: { hours: number; approvedHours: number; logCount: number; memberCount: number };
   members: {
     userId: string;

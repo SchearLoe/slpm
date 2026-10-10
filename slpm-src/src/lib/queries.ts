@@ -1429,11 +1429,18 @@ export async function exportTimeLogs(month: string) {
 
 // ==================== P6-C：审计日志 ====================
 
-export function useAuditLogs(scope: 'global' | 'workspace', params?: { action?: string; page?: number }) {
+export function useAuditLogs(scope: 'global' | 'workspace', params?: { action?: string; page?: number; workspaceId?: string }) {
   return useQuery({
     queryKey: ['audit', scope, params],
     queryFn: async () => {
-      const res = await api.get<{ logs: AuditLog[]; total: number; page: number; pageSize: number; hasMore: boolean }>('/audit', {
+      const res = await api.get<{
+        logs: AuditLog[];
+        total: number;
+        page: number;
+        pageSize: number;
+        hasMore: boolean;
+        workspaces?: { id: string; name: string }[]; // R2.4：全局视图附带（项目筛选数据源）
+      }>('/audit', {
         params: { scope, ...params },
       });
       return res.data;

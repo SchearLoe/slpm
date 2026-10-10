@@ -79,6 +79,63 @@ router.post(
   }),
 );
 
+// ---- POST /api/holidays/bulk —— 批量导入（R2.0 收尾：按年导入法定节假日）----
+// 同一日期幂等覆盖；单次 ≤100 条；权限口径与单条一致（工作区行 admin/pm、全局行 system_admin）。
+const bulkSchema = z.object({
+  scope: z.enum(['workspace', 'global']).optional().default('workspace'),
+  items: z
+    .array(
+      z.object({
+        date: z.string().regex(DATE_RE, '日期格式应为 YYYY-MM-DD'),
+        name: z.string().max(60).optional().default(''),
+      }),
+    )
+    .min(1, '至少一条')
+    .max(100, '单次最多导入 100 条'),
+});
+
+router.post(
+  '/bulk',
+  requireAuth,
+  requireWorkspace,
+  asyncHandler(async (req, res) => {
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) throw new ApiError(400, '参数校验失败', parsed.error.flatten());
+    const { items, scope } = parsed.data;
+
+    if (scope === 'global') {
+      const user = await prisma.user.findUnique({ where: { id: req.user!.sub }, select: { role: true } });
+      if (!user || user.role !== 'system_admin') {
+        throw new ApiError(403, '全局节假日仅系统管理员可维护（工作区假期需管理员/PM）');
+      }
+    } else if (req.workspace!.role !== 'admin' && req.workspace!.role !== 'pm') {
+      throw new ApiError(403, '仅管理员或项目经理可维护工作区节假日');
+    }
+
+    const workspaceId = scope === 'global' ? null : req.workspace!.id;
+    // 同日期去重（后者覆盖）
+    const byDate = new Map<string, string>();
+    for (const it of items) byDate.set(it.date, it.name ?? '');
+
+    let created = 0;
+    let updated = 0;
+    await prisma.$transaction(async (tx) => {
+      for (const [date, name] of byDate) {
+        const existing = await tx.holiday.findFirst({ where: { workspaceId, date }, select: { id: true } });
+        if (existing) {
+          await tx.holiday.update({ where: { id: existing.id }, data: { name } });
+          updated++;
+        } else {
+          await tx.holiday.create({ data: { date, name, workspaceId, createdBy: req.user!.sub } });
+          created++;
+        }
+      }
+    });
+
+    res.status(201).json({ ok: true, created, updated });
+  }),
+);
+
 // ---- DELETE /api/holidays/:id —— 删除假期（工作区行：admin/pm；全局行：system_admin）----
 router.delete(
   '/:id',

@@ -95,7 +95,13 @@ export const TimeLogsPage: React.FC = () => {
 
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-[11px] text-white/50">
         <Info className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-        <span>在任务详情面板「登记工时」即可报工；项目经理按月确认后计入已确认工时。数据口径：当前工作区 · {month}。</span>
+        <span>
+          在任务详情面板「登记工时」即可报工；项目经理按月确认后计入已确认工时。
+          数据口径：{month}
+          {summary?.scope === 'department' && ' · 部门主管视角（您本人 + 本部门成员）'}
+          {summary?.scope === 'self' && ' · 仅本人（部门主管可看本部门，项目经理及以上可看全员）'}
+          {(!summary || summary.scope === 'all') && ' · 全员'}。
+        </span>
         <div className="ml-auto flex items-center gap-2">
           <LiquidSelect
             variant="pill"

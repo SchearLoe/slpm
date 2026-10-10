@@ -340,7 +340,7 @@ router.get(
     const weekStartStr = fmt(weekStart);
     const weekEndStr = fmt(weekEnd);
 
-    const [monthLogs, weekLogs, members] = await Promise.all([
+    const [monthLogsRaw, weekLogs, members] = await Promise.all([
       prisma.timeLog.findMany({
         where: { workspaceId: req.workspace!.id, date: { startsWith: month } },
         select: {
@@ -362,14 +362,24 @@ router.get(
       }),
     ]);
 
+    // ---- R2.4：部门维度可见性（三级口径）----
+    // PM/Admin 全员；部门主管本人+本部门成员；普通成员仅本人。
+    // 任务分布/汇总/排行均基于收敛后的日志计算（口径一致），mine.* 天然只含本人。
+    const isManager = req.workspace!.role === 'admin' || req.workspace!.role === 'pm';
+    const ledMembers = isManager ? new Set<string>() : await ledDepartmentMemberIds(req.user!.sub);
+    const scope: 'all' | 'department' | 'self' = isManager ? 'all' : ledMembers.size > 0 ? 'department' : 'self';
+    const visibleIds = scope === 'all' ? null : new Set<string>([req.user!.sub, ...ledMembers]);
+    const monthLogs = visibleIds ? monthLogsRaw.filter((l) => visibleIds.has(l.userId)) : monthLogsRaw;
+    const visibleMemberRows = visibleIds ? members.filter((m) => visibleIds.has(m.userId)) : members;
+
     // ---- 成员汇总 ----
-    const memberMap = new Map(members.map((m) => [m.userId, m]));
+    const memberMap = new Map(visibleMemberRows.map((m) => [m.userId, m]));
     type MemberAgg = {
       userId: string; name: string; avatar: string | null; role: string;
       hours: number; approvedHours: number; pendingHours: number; logCount: number;
     };
     const byMember = new Map<string, MemberAgg>();
-    for (const m of members) {
+    for (const m of visibleMemberRows) {
       byMember.set(m.userId, {
         userId: m.userId, name: m.user.name, avatar: m.user.avatar, role: m.role,
         hours: 0, approvedHours: 0, pendingHours: 0, logCount: 0,
@@ -417,6 +427,8 @@ router.get(
     res.json({
       month,
       week: { start: weekStartStr, end: weekEndStr },
+      // R2.4：数据口径 —— all=全员（PM/Admin）；department=本人+本部门成员（部门主管）；self=仅本人
+      scope,
       totals: {
         hours: monthLogs.reduce((s, l) => s + l.hours, 0),
         approvedHours: monthLogs.reduce((s, l) => s + (l.approvedBy ? l.hours : 0), 0),

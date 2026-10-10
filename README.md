@@ -230,6 +230,7 @@ D:\VibeCode\xmgl\
 | GET | `/api/holidays` | JWT+WS | 节假日列表（全局+当前工作区，R2.0） |
 | POST | `/api/holidays` | JWT+WS | 新增/覆盖节假日（工作区 admin/pm；全局仅 system_admin） |
 | DELETE | `/api/holidays/:id` | JWT+WS | 删除节假日（行归属判权） |
+| POST | `/api/holidays/bulk` | JWT+WS | 批量导入节假日（≤100 条/次，同日期覆盖） |
 | GET | `/api/departments` | JWT | 在职部门列表（全员可读，前端组树，R2.1） |
 | POST | `/api/departments` | JWT | 新建部门（system_admin，R2.1） |
 | PATCH | `/api/departments/:id` | JWT | 编辑部门（改名/移动/换主管/调整成员，system_admin） |

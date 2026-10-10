@@ -75,7 +75,22 @@ router.get(
       prisma.auditLog.count({ where }),
     ]);
 
-    res.json({ logs, total, page: d.page, pageSize: d.pageSize, hasMore: d.page * d.pageSize < total });
+    // R2.4：全局视图附带「出现在审计日志中的工作区」列表（项目筛选下拉数据源）
+    let workspaces: { id: string; name: string }[] = [];
+    if (scope === 'global') {
+      const distinctIds = await prisma.auditLog.findMany({
+        where: { workspaceId: { not: null } },
+        select: { workspaceId: true },
+        distinct: ['workspaceId'],
+        take: 200,
+      });
+      const ids = distinctIds.map((r) => r.workspaceId).filter((id): id is string => !!id);
+      workspaces = ids.length
+        ? await prisma.workspace.findMany({ where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: 'asc' } })
+        : [];
+    }
+
+    res.json({ logs, total, page: d.page, pageSize: d.pageSize, hasMore: d.page * d.pageSize < total, workspaces });
   }),
 );
 

@@ -113,11 +113,26 @@ test.describe('全局交互', () => {
 });
 
 test.describe('任务深度功能', () => {
+  // R2 收官注：原依赖种子任务「人脸识别门禁终端接入/访客预约审批流配置」，但历轮 E2E
+  // 造数把园区看板堆过 100 条（GET /tasks 默认 pageSize=100），种子任务被挤出默认页。
+  // 改为用例内自建任务（createdAt 置顶必可见），结束后归档自清理。
+  async function createTask(page: Page, title: string) {
+    await page.keyboard.press('n');
+    const dlg = page.getByRole('dialog');
+    await dlg.waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByPlaceholder('请输入任务标题...').fill(title);
+    await dlg.getByRole('button', { name: '立即创建' }).click();
+    await dlg.waitFor({ state: 'hidden', timeout: 8000 });
+    await page.waitForTimeout(400);
+  }
+
   test('编辑任务：修改描述保存生效', async ({ page, request }) => {
     await loginFast(page, request, 'chen_po@slpm.test');
     await page.goto('/tasks');
     await switchWorkspace(page, '园区门禁系统');
-    await page.locator('.board-body div.w-full.px-3', { hasText: '人脸识别门禁终端接入' }).first().click();
+    const title = `R2编辑任务_${Date.now().toString(36)}`;
+    await createTask(page, title);
+    await page.locator('.board-body div.w-full.px-3', { hasText: title }).first().click();
     await expect(page.getByRole('button', { name: '编辑任务' })).toBeVisible({ timeout: 10000 });
     await page.locator('span', { hasText: /^标签$/ }).locator('..').locator('button').first().click();
     const dlg = page.getByRole('dialog');
@@ -125,13 +140,19 @@ test.describe('任务深度功能', () => {
     await dlg.locator('textarea').first().fill('对接厂商 SDK，完成人脸识别门禁终端接入与事件推送（编辑过）');
     await dlg.getByRole('button', { name: /保存|立即保存/ }).click();
     await expect(page.locator('body')).toContainText('编辑过');
+    // 自清理：移入回收站（避免历轮堆积挤占看板默认页）
+    await page.locator('button:has(svg.lucide-ellipsis)').last().click();
+    await page.getByRole('button', { name: '移入回收站' }).click();
+    await expect(page.locator('body')).toContainText(/已移入回收站|回收站/);
   });
 
   test('发表评论并可编辑', async ({ page, request }) => {
     await loginFast(page, request, 'chen_po@slpm.test');
     await page.goto('/tasks');
     await switchWorkspace(page, '园区门禁系统');
-    await page.locator('.board-body div.w-full.px-3', { hasText: '访客预约审批流配置' }).first().click();
+    const title = `R2评论任务_${Date.now().toString(36)}`;
+    await createTask(page, title);
+    await page.locator('.board-body div.w-full.px-3', { hasText: title }).first().click();
     const ta = page.getByPlaceholder(/发表评论/);
     await ta.fill('临时评论，待编辑');
     await page.getByTitle('发送评论').click();
@@ -144,6 +165,10 @@ test.describe('任务深度功能', () => {
       await page.getByRole('button', { name: /保存/ }).click();
       await expect(page.locator('body')).toContainText('评论已编辑（E2E）');
     }
+    // 自清理
+    await page.locator('button:has(svg.lucide-ellipsis)').last().click();
+    await page.getByRole('button', { name: '移入回收站' }).click();
+    await expect(page.locator('body')).toContainText(/已移入回收站|回收站/);
   });
 
   test('回收站：批量归档 → 恢复', async ({ page, request }) => {

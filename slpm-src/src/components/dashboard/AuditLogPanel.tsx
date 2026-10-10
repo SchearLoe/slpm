@@ -58,9 +58,12 @@ export const AuditLogPanel: React.FC = () => {
   const isSystemAdmin = user?.role === 'system_admin';
   const [scope, setScope] = useState<'global' | 'workspace'>(isSystemAdmin ? 'global' : 'workspace');
   const [actionFilter, setActionFilter] = useState('all');
+  // R2.4：全局视图按项目（工作区）筛选
+  const [wsFilter, setWsFilter] = useState('all');
 
   const { data, isLoading, isError, refetch } = useAuditLogs(scope, {
     action: actionFilter !== 'all' ? actionFilter : undefined,
+    workspaceId: scope === 'global' && wsFilter !== 'all' ? wsFilter : undefined,
     page: 1,
   });
 
@@ -98,6 +101,16 @@ export const AuditLogPanel: React.FC = () => {
         )}
         <div className="flex items-center gap-1.5 ml-auto">
           <Filter className="w-3.5 h-3.5 text-white/35" />
+          {/* R2.4：项目筛选（全局视图；数据源为审计日志中出现过的项目） */}
+          {scope === 'global' && (data?.workspaces?.length ?? 0) > 0 && (
+            <LiquidSelect
+              variant="pill"
+              value={wsFilter}
+              onChange={setWsFilter}
+              aria-label="项目筛选"
+              options={[{ value: 'all', label: '全部项目' }, ...(data?.workspaces ?? []).map((w) => ({ value: w.id, label: w.name }))]}
+            />
+          )}
           <LiquidSelect
             variant="pill"
             value={actionFilter}

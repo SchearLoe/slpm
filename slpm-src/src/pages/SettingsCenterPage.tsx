@@ -177,6 +177,33 @@ export const SettingsCenterPage: React.FC = () => {
   const [holidayName, setHolidayName] = useState('');
   const [holidayGlobal, setHolidayGlobal] = useState(false);
   const canManageHoliday = currentRole === 'admin' || currentRole === 'pm' || isSystemAdmin;
+  // R2.0 收尾：节假日批量导入（每行 `YYYY-MM-DD 名称`，同日期覆盖）
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const bulkImport = async () => {
+    const items = bulkText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const m = /^(\d{4}-\d{2}-\d{2})(?:\s+(.*))?$/.exec(line);
+        return m ? { date: m[1], name: (m[2] ?? '').trim() } : null;
+      })
+      .filter((x): x is { date: string; name: string } => !!x);
+    if (items.length === 0) { show('没有可识别的行，格式：2026-10-01 国庆节'); return; }
+    try {
+      const r = await api.post<{ created: number; updated: number }>('/holidays/bulk', {
+        scope: holidayGlobal && isSystemAdmin ? 'global' : 'workspace',
+        items,
+      });
+      holidaysQ.refetch();
+      setBulkOpen(false);
+      setBulkText('');
+      show(`已导入 ${r.data.created + r.data.updated} 天（新增 ${r.data.created} · 覆盖 ${r.data.updated}）`);
+    } catch (err) {
+      show(apiError(err, '导入失败'));
+    }
+  };
   const addHoliday = async () => {
     if (!holidayDate) { show('请选择日期'); return; }
     try {
@@ -777,6 +804,13 @@ export const SettingsCenterPage: React.FC = () => {
                     >
                       {createHoliday.isPending ? '保存中…' : '添加节假日'}
                     </button>
+                    <button
+                      onClick={() => { setBulkText(''); setBulkOpen(true); }}
+                      className="h-9 px-4 rounded-full liquid-btn-ghost text-[12px] text-white/60 hover:text-white"
+                      title="每行一条：YYYY-MM-DD 名称（可空），同日期覆盖"
+                    >
+                      批量导入
+                    </button>
                   </div>
                 )}
               </GlassCard>
@@ -826,6 +860,34 @@ export const SettingsCenterPage: React.FC = () => {
               </GlassCard>
             </>
           )}
+
+          {/* R2.0 收尾：节假日批量导入弹窗 */}
+          <LiquidModal
+            open={bulkOpen}
+            onClose={() => setBulkOpen(false)}
+            title="批量导入节假日"
+            subtitle={`每行一条：YYYY-MM-DD 名称（名称可空）· ${holidayGlobal && isSystemAdmin ? '全局' : '当前工作区'}口径`}
+            icon={<CalendarDays className="w-5 h-5" />}
+            footer={
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setBulkOpen(false)} className="h-10 px-4 rounded-full liquid-btn-ghost text-[12px] text-white/60">取消</button>
+                <button onClick={bulkImport} className="h-10 px-4 rounded-full liquid-btn-primary text-[12px] font-bold">
+                  导入
+                </button>
+              </div>
+            }
+          >
+            <textarea
+              rows={8}
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              placeholder={'2026-01-01 元旦\n2026-02-16 春节\n2026-04-05 清明节'}
+              className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white resize-none font-mono"
+            />
+            <p className="text-[10px] text-white/30 mt-1.5">
+              单次最多 100 条；同日期已存在的标记会被覆盖；非法行自动忽略。
+            </p>
+          </LiquidModal>
 
           {tab === 'org' && (() => {
             // R2.1：组织架构树（parentId 失效或未设时按根处理）
