@@ -247,6 +247,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     qc.invalidateQueries({ queryKey: ['activity'] });
     // P1-3：知识库文章同样按工作区隔离
     qc.invalidateQueries({ queryKey: ['articles'] });
+    // Bug#5 修复（R3.1 回归发现）：以下查询同样按 X-Workspace-Id 隔离，
+    // 切换工作区不失效会导致甘特图/回收站/工时/文件展示上一个工作区的数据：
+    qc.invalidateQueries({ queryKey: ['tasks-deps'] }); // R1.4 甘特图
+    qc.invalidateQueries({ queryKey: ['archived-tasks'] }); // 任务回收站
+    qc.invalidateQueries({ queryKey: ['articles-trash'] }); // 知识库回收站
+    qc.invalidateQueries({ queryKey: ['files'] }); // 文件归档
+    qc.invalidateQueries({ queryKey: ['files-trash'] }); // 文件回收站
+    qc.invalidateQueries({ queryKey: ['timelogs'] }); // 工时明细
+    qc.invalidateQueries({ queryKey: ['timelog-summary'] }); // 工时统计
+    qc.invalidateQueries({ queryKey: ['workspace-members'] }); // 协作页成员
+    qc.invalidateQueries({ queryKey: ['workspace-online'] }); // 在线状态
   };
 
   // P1-2：新建工作区 —— 调后端 API，成功后切到新工作区并刷新用户数据

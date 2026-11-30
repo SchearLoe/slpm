@@ -108,6 +108,8 @@ export const TeamCollaborationPage: React.FC = () => {
       const member = await inviteMut.mutateAsync({ email: inviteEmail.trim(), role: inviteRole });
       setInviteEmail('');
       setInviteOpen(false);
+      // Bug#4 修复（R3.1 回归发现）：重置角色为默认 Dev，避免下次邀请默认带上上一次的角色
+      setInviteRole('dev');
       show(`已邀请 ${member.name} 加入工作区`);
     } catch (err) {
       show(apiError(err, '邀请失败'));

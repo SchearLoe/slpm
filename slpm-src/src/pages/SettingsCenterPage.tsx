@@ -21,6 +21,7 @@ import {
   Camera,
   Sun,
   Moon,
+  Crown,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -28,13 +29,14 @@ import { LiquidModal } from '@/components/ui/LiquidModal';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
-import { useAiConfig, useSaveAiConfig, useTestAi, useAiUsage, useTasks, useHolidays, useCreateHoliday, useDeleteHoliday, useDepartments, useCreateDepartment, useUpdateDepartment, useDeleteDepartment, useDirectoryUsers } from '@/lib/queries';
+import { useAiConfig, useSaveAiConfig, useTestAi, useAiUsage, useTasks, useHolidays, useCreateHoliday, useDeleteHoliday, useDepartments, useCreateDepartment, useUpdateDepartment, useDeleteDepartment, useDirectoryUsers, useSetUserRole } from '@/lib/queries';
 import { api, apiError } from '@/lib/api';
 import type { Department } from '@/types';
 import { springSoft } from '@/lib/motion';
 import { ViewTransition } from '@/components/ui/PageTransition';
 import { LiquidSelect } from '@/components/ui/LiquidSelect';
 import { AuditLogPanel } from '@/components/dashboard/AuditLogPanel';
+import { getReduceMotion, setReduceMotion as persistReduceMotion } from '@/lib/reduceMotion';
 import { ScrollText, CalendarDays, Network } from 'lucide-react';
 
 type SettingsTab = 'appearance' | 'calendar' | 'org' | 'ai' | 'notify' | 'account' | 'privacy' | 'audit' | 'system';
@@ -137,7 +139,12 @@ export const SettingsCenterPage: React.FC = () => {
 
   // appearance
   const [density, setDensity] = useState<'comfortable' | 'compact' | 'spacious'>('comfortable');
-  const [reduceMotion, setReduceMotion] = useState(false);
+  // Bug#2 修复：减弱动效真实生效（localStorage + dataset + 事件广播 → App 根部 MotionConfig）
+  const [reduceMotion, setReduceMotionState] = useState(() => getReduceMotion());
+  const setReduceMotion = (v: boolean) => {
+    setReduceMotionState(v);
+    persistReduceMotion(v);
+  };
   const [showAmbient, setShowAmbient] = useState(true);
   const [sidebarCompact, setSidebarCompact] = useState(false);
   const [fontScale, setFontScale] = useState(100);
@@ -223,6 +230,8 @@ export const SettingsCenterPage: React.FC = () => {
   // R2.1：组织架构（部门管理）—— system_admin 维护，全员可读
   const departmentsQ = useDepartments();
   const directoryQ = useDirectoryUsers();
+  // R3.1：高管授权（授予/撤销领导驾驶舱访问权）
+  const setRoleMut = useSetUserRole();
   const createDeptMut = useCreateDepartment();
   const updateDeptMut = useUpdateDepartment();
   const deleteDeptMut = useDeleteDepartment();
@@ -376,8 +385,7 @@ export const SettingsCenterPage: React.FC = () => {
   const applyTheme = async () => {
     const root = document.documentElement;
     root.style.setProperty('--font-scale', `${fontScale / 100}`);
-    if (reduceMotion) root.dataset.reduceMotion = '1';
-    else delete root.dataset.reduceMotion;
+    persistReduceMotion(reduceMotion);
     try {
       await updateSettings();
       show('设置已保存并生效');
@@ -1000,6 +1008,70 @@ export const SettingsCenterPage: React.FC = () => {
                     <div className="divide-y divide-white/[0.05]">{roots.map((r) => renderDeptNode(r, 0))}</div>
                   )}
                 </GlassCard>
+
+                {/* R3.1：高管授权（system_admin）—— 授予/撤销领导驾驶舱访问权 */}
+                {isSystemAdmin && (
+                  <GlassCard className="p-5 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <Crown className="w-4 h-4 text-amber-300" />
+                      <span className="text-[14px] font-bold text-white">高管授权</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/10 border border-amber-400/25 text-amber-300">领导驾驶舱</span>
+                    </div>
+                    <p className="text-[11px] text-white/40 leading-relaxed">
+                      高管可查看全局只读驾驶舱（经营 / 资源 / 交付三张盘）。授予后对方刷新页面即见「领导驾驶舱」导航。
+                    </p>
+                    <div className="divide-y divide-white/[0.05] max-h-64 overflow-y-auto rounded-xl border border-white/[0.07]">
+                      {directoryQ.isLoading ? (
+                        <div className="py-6 text-center text-[11px] text-white/35">加载用户目录…</div>
+                      ) : users.length === 0 ? (
+                        <div className="py-6 text-center text-[11px] text-white/35">暂无用户</div>
+                      ) : (
+                        users.map((u) => {
+                          const isExec = u.role === 'executive';
+                          const isAdmin = u.role === 'system_admin';
+                          return (
+                            <div key={u.id} className="flex items-center gap-2.5 px-3 py-2">
+                              <span className="w-7 h-7 rounded-full liquid-icon-well text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {u.avatar ?? u.name.slice(0, 2).toUpperCase()}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[12px] font-semibold text-white truncate">{u.name}</div>
+                                <div className="text-[10px] text-white/30 truncate">{u.email}</div>
+                              </div>
+                              {isAdmin ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded bg-violet-400/15 text-violet-300 shrink-0">系统管理员</span>
+                              ) : (
+                                <>
+                                  {isExec && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 shrink-0">高管</span>
+                                  )}
+                                  <button
+                                    onClick={() => {
+                                      setRoleMut.mutate(
+                                        { id: u.id, role: isExec ? '成员' : 'executive' },
+                                        {
+                                          onSuccess: (user) =>
+                                            show(isExec ? `已撤销 ${user.name} 的高管权限` : `已授予 ${user.name} 高管权限`),
+                                          onError: (err) => show(apiError(err, '操作失败')),
+                                        },
+                                      );
+                                    }}
+                                    disabled={setRoleMut.isPending}
+                                    className={`liquid-btn-ghost px-3 py-1 rounded-full text-[11px] shrink-0 disabled:opacity-50 ${
+                                      isExec ? 'text-rose-300/80 hover:text-rose-300' : 'text-emerald-300 hover:text-emerald-200'
+                                    }`}
+                                  >
+                                    {isExec ? '撤销高管' : '授予高管'}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </GlassCard>
+                )}
 
                 {/* 部门编辑/新建弹窗（system_admin） */}
                 <LiquidModal

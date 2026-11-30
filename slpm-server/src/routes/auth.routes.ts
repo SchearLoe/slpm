@@ -167,6 +167,9 @@ router.post(
     // P1-4：第一个注册的用户自动成为系统管理员（可配置 AI 等）
     const userCount = await prisma.user.count();
     const systemRole = userCount === 0 ? 'system_admin' : '成员';
+    // Bug#1 修复：演示种子以「注册前库内无工作区」为准（首次安装时 admin 已由启动引导创建，
+    // 故不能以 userCount===0 判断，否则演示项目永远不会播种）
+    const wsCountBefore = await prisma.workspace.count();
 
     // P1-2：事务建用户 + 默认工作区 + admin 成员记录 + 设置
     // 用 SQL 的任意 cuid 作为 slug（保证唯一），name 用「我的工作区」
@@ -198,8 +201,8 @@ router.post(
 
     const token = signToken({ sub: user.id, email: user.email, tv: user.tokenVersion });
 
-    // P4-1：首个用户（且数据库尚无任何工作区）→ 自动播种「演示项目」教程数据
-    seedDemoForUser(user.id, user.name)
+    // P4-1：首个注册用户（注册前库内无工作区）→ 自动播种「演示项目」教程数据
+    seedDemoForUser(user.id, user.name, { force: wsCountBefore === 0 })
       .then((seeded) => {
         if (seeded) logger.log(`🌱 已为 ${user.email} 创建演示项目（首次使用引导）`);
       })

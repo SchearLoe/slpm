@@ -8,7 +8,8 @@ export type NavTab =
   | 'analytics'
   | 'knowledge'
   | 'settings'
-  | 'product'; // P3：产品管理（产品线聚合视图）
+  | 'product' // P3：产品管理（产品线聚合视图）
+  | 'executive'; // R3.1：领导驾驶舱（executive/system_admin 全局只读）
 
 // P2-1：职能角色（P3 新增 po=产品经理）
 export type WsRole = 'admin' | 'pm' | 'dev' | 'qa' | 'po';
@@ -98,15 +99,6 @@ export interface Department {
   leader: { id: string; name: string; avatar: string | null } | null;
   members: DepartmentMember[];
   memberCount: number;
-}
-
-// 用户目录（system_admin 专用：组织架构分配成员的选择器数据源）
-export interface DirectoryUser {
-  id: string;
-  name: string;
-  avatar: string | null;
-  email: string;
-  departments: { id: string; name: string; isPrimary: boolean }[];
 }
 
 // ============ 后端任务 assignee（关系化外键） ============
@@ -417,6 +409,63 @@ export interface Holiday {
   date: string; // "YYYY-MM-DD" 本地日历日
   name: string;
   workspaceId: string | null; // null=全局假期（system_admin 维护）
+}
+
+// ============ 领导驾驶舱（R3.1 Executive Dashboard） ============
+
+// 用户目录条目（R3.1：role 下发，支持高管授权开关）
+export interface DirectoryUser {
+  id: string;
+  name: string;
+  avatar: string | null;
+  email: string;
+  role?: string;
+  departments: { id: string; name: string; isPrimary: boolean }[];
+}
+
+export interface ExecutiveDashboard {
+  generatedAt: string;
+  month: string;
+  business: {
+    totalProjects: number;
+    activeProjects: number;
+    closedProjects: number;
+    byStage: { stage: string; count: number }[];
+  };
+  resource: {
+    monthTotalHours: number;
+    departmentCount: number;
+    unassignedHours: number;
+    departments: { id: string; name: string; hours: number; members: number }[];
+    topMembers: { userId: string; name: string; avatar: string | null; hours: number; department: string }[];
+  };
+  delivery: {
+    projectCount: number;
+    atRiskCount: number;
+    projects: {
+      workspaceId: string;
+      name: string;
+      stage: string;
+      total: number;
+      completed: number;
+      completionRate: number;
+      overdue: number;
+      milestonesTotal: number;
+      milestonesOverdue: number;
+      estimatedHours: number;
+      spentHours: number;
+      effortDeviation: number | null;
+    }[];
+    overdueTasks: {
+      id: string;
+      label: string;
+      title: string;
+      deadline: string;
+      status: string;
+      assignee: string;
+      workspace: string;
+    }[];
+  };
 }
 
 // ============ 审计日志（P6-C） ============

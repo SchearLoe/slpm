@@ -58,15 +58,22 @@ function randomPassword(): string {
  * P4-1：演示数据种子（首次使用教程指引）。
  *
  * 触发时机：
- *  1. 首个用户注册时（数据库尚无任何工作区）自动为 TA 创建「演示项目」工作区 + 示例数据；
- *  2. 安装人员可手动运行 `npm run seed:demo`（scripts/seed-demo.ts）为存量数据库补数据。
+ *  1. 首个用户注册时自动为 TA 创建「演示项目」工作区 + 示例数据（force=true；
+ *     注册事务里已先建好默认工作区，不能再以「库内无工作区」为条件，否则永不触发）；
+ *  2. 安装人员可手动运行 `npm run seed:demo`（scripts/seed-demo.ts）为存量数据库补数据
+ *     （不带 force：库内已有工作区则跳过，避免污染存量数据）。
  *
  * 所有示例任务标题以「【示例】」前缀，方便辨识与清理。
  */
-export async function seedDemoForUser(userId: string, userName: string): Promise<boolean> {
-  // 已有任何工作区则跳过（避免重复/污染存量数据）
-  const wsCount = await prisma.workspace.count();
-  if (wsCount > 0) return false;
+export async function seedDemoForUser(
+  userId: string,
+  userName: string,
+  opts?: { force?: boolean },
+): Promise<boolean> {
+  if (!opts?.force) {
+    const wsCount = await prisma.workspace.count();
+    if (wsCount > 0) return false;
+  }
 
   const now = new Date();
 

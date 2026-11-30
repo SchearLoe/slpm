@@ -1,14 +1,39 @@
 # SLPM 全功能测试报告与问题记录
 
-> 测试时间：2026-09-04 · 测试方式：四角色 GUI 实测 + Playwright 全量回归
-> 测试账号：chen_po@slpm.test（产品/PO）、wang_pm@slpm.test（项目经理/PM）、li_dev@slpm.test（研发/Dev）、zhao_qa@slpm.test（测试/QA），口令 Test1234（仅本地测试库）
-> 范围：除「设置中心」「智能分析」外全部页面与按钮（含 ⌘K、快捷键、亮色模式、忘记密码入口等全局功能）
+> 测试时间：2026-11-30（R3.1 轮）· 测试方式：六角色 GUI 实测（ZCode 内嵌浏览器）+ Playwright 全量回归（真实 Chromium）
+> 测试账号：admin@slpm.local（system_admin）、chen_po@slpm.test（陈产品/PO）、wang_pm@slpm.test（王项目/PM）、li_dev@slpm.test（李开发/Dev）、zhao_qa@slpm.test（赵测试/QA）、liu_boss@slpm.test（刘总/高管候选人），口令 Test1234（仅本地测试库）
+> 范围：除「智能分析」外全部页面与按钮；设置中心本轮覆盖组织架构（高管授权/部门）与工作日历，其余页签沿用既有回归
+> 环境说明：ZCode 内嵌浏览器在隐藏页签下 rAF 冻结 → framer-motion `AnimatePresence mode="wait"` 内容切换不完成（与 TEST-ISSUES 2026-09-04 第三节同一伪影）。本轮交互测试以仓库 Playwright（真实 Chromium、rAF 正常）为主通道，GUI 实测覆盖账号注册/登录/登出、组织架构、导航接入。
+
+---
+
+## 〇、R3.1 轮（2026-11-30）主流程验证（全部走通 ✅）
+
+系统管理员首登（随机密码文件）→ 注册五个角色账号 → admin 于设置中心·组织架构**授予/撤销高管**（审计 `executive_grant`）→ 领导驾驶舱三张盘渲染（经营漏斗 / 部门工时 + 成员 Top10 / 项目健康度 + 逾期 Top10）→ executive 根路径默认着陆 /executive → 非高管导航不可见、直达 403 友好降级。
+四角色闭环（`e2e/full-loop.spec.ts`，一次通过）：PO 产品线 + v1.0.0 + Release Notes → PM 项目 + 项目档案（客户/合同/预算）+ 阶段流转（立项→招投标→合同签订→开工）+ 邀请 Dev/QA/PO → PO **关联项目到产品线** → 需求池指派负责人与版本 → Dev 看板拖拽推进（需求评审→开发实现）→ 登记工时 3h → 评论 @提及 → QA 提 Bug（测试验证阶段、指派 Dev）→ Dev 回复修复 → QA 标记完成 → PM 工时批准 → 甘特渲染 → 驾驶舱数据联动。
+
+## 〇二、本轮发现并已修复的问题
+
+| # | 严重度 | 模块 | 问题 | 修复 |
+|---|--------|------|------|------|
+| 1 | P1 高 | 演示种子 | **演示项目永不播种**：`/register` 同一事务先建默认工作区，再调 `seedDemoForUser`（条件「库内无工作区」）→ 条件恒假，死代码 | 条件改「注册前库内工作区数 === 0」传 `force`；`seedDemoForUser` 打通 force 路径。实测全新注册播种「演示项目」+ 6 条【示例】任务 |
+| 2 | P3 低 | 设置中心 | 「减弱动效」开关无任何消费者（只写 dataset 属性） | `lib/reduceMotion.ts`（localStorage + dataset + 事件）→ App 根 `MotionConfig reducedMotion` + CSS 全局过渡降级 |
+| 3 | P1 高 | 产品线 | **关联项目后需求池/负责人下拉不刷新**：`useLinkWorkspace`/`useUnlinkWorkspace` 不失效 `product-tasks`/`product-members`/`product-stats` → 需求池空、成员选择器空 | 补齐三类缓存失效（full-loop E2E 发现并回归） |
+| 4 | P3 低 | 团队协作 | 连续邀请时角色选择器保留上一次角色 | 邀请成功后重置默认 Dev |
+| 5 | P1 高 | 工作区切换 | **切换工作区不失效 `tasks-deps` 等缓存**：甘特图（`['tasks-deps']`）展示上一个工作区的数据/空态；同类受影响：任务/文件/知识库回收站、工时明细与汇总、协作页成员/在线状态 | `setCurrentWorkspace` 补齐 9 类工作区维度缓存失效 |
+| 6 | P2 中 | 构建 | `package.json` 的 `prisma.seed` 指向不存在的 `prisma/seed.ts` → `prisma migrate reset` 每次失败 | 移除死配置（演示种子走 `npm run seed:demo`） |
+
+环境伪影（非产品问题）：
+- **ICS 用例月末跨月**：11-30 运行时「+2 天」落到 12 月，导出 ICS（当月口径）按钮禁用。full-sweep 用例改为目标日固定当月内。
+- **E2E 世界账号改名后 avatar 未同步**（李航→李开发，头像首字母残留）：世界重建脚本补 avatar 更新。
+
+## 一、主流程验证（2026-09-04 轮，全部走通 ✅）
 
 ## 一、主流程验证（全部走通 ✅）
 
 产品线创建 → 版本管理（v1.0.0 + Release Notes）→ 项目（工作区）创建 → 成员邀请与角色分配（PO/PM/Dev/QA）→ 项目关联到产品线 → 产品经理创建需求并跨项目指派 → 开发拖拽推进（需求评审→开发实现）→ 任务清单勾选 → 评论 @提及 → QA 提 Bug（测试验证阶段）→ 开发修复回复 → QA 回归关闭 Bug → 通知全链路（指派/提及/站内信）。
 
-## 二、发现并已修复的问题
+## 二、发现并已修复的问题（2026-09-04 轮）
 
 | # | 严重度 | 模块 | 问题 | 修复 |
 |---|--------|------|------|------|

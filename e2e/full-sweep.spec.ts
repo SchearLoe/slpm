@@ -208,7 +208,9 @@ test.describe('日程管理', () => {
     await page.getByRole('button', { name: '预约新日程' }).first().click();
     const dlg = page.getByRole('dialog');
     await dlg.getByPlaceholder('请输入会议主题').fill('E2E 冲突测试会');
-    const t = new Date(Date.now() + 2 * 86400000);
+    // 目标日固定在当前月内（导出 ICS 按当月日程口径；月末 +2 天会跨月导致按钮禁用）
+    const now = new Date();
+    const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() >= 27 ? now.getDate() : now.getDate() + 2);
     const pad = (n: number) => String(n).padStart(2, '0');
     const day = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
     await dlg.locator('input[type="datetime-local"]').nth(0).fill(`${day}T14:00`);

@@ -21,6 +21,7 @@ import {
   Sun,
   Moon,
   Timer,
+  Crown,
 } from 'lucide-react';
 import { NavTab } from '@/types';
 import { clsx } from 'clsx';
@@ -64,9 +65,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
     .filter((n): n is { id: NavTab; label: string; icon: React.ElementType; badge?: string } => !!n);
   // P3：产品管理入口 —— 存在产品且当前用户在产品下有 po/admin 权限时置顶显示
   const canManageProduct = !!currentProduct && (currentProduct.role === 'po' || currentProduct.role === 'admin');
-  const effectiveNavItems = canManageProduct && !sortedNavItems.some((n) => n.id === 'product')
+  const baseNavItems = canManageProduct && !sortedNavItems.some((n) => n.id === 'product')
     ? [navItems[navItems.length - 1], ...sortedNavItems]
     : sortedNavItems;
+  // R3.1：领导驾驶舱入口 —— 用户级角色 executive/system_admin 可见（不受工作区角色导航顺序影响）
+  const isExecutiveUser = user?.role === 'executive' || user?.role === 'system_admin';
+  const executiveNavItem: { id: NavTab; label: string; icon: React.ElementType; badge?: string } = { id: 'executive', label: '领导驾驶舱', icon: Crown };
+  const effectiveNavItems = isExecutiveUser && !baseNavItems.some((n) => n.id === 'executive')
+    ? [executiveNavItem, ...baseNavItems]
+    : baseNavItems;
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [productExpanded, setProductExpanded] = useState(false);
   const [createWsOpen, setCreateWsOpen] = useState(false);

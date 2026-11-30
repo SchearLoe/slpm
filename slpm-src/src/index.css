@@ -807,3 +807,14 @@ input[type="range"].liquid-range::-moz-range-thumb,
 [data-theme="light"] .text-soft {
   color: rgba(15, 23, 42, 0.66);
 }
+
+/* ===== Bug#2 修复：减弱动效（设置中心开关）CSS 侧降级 ===== */
+/* framer-motion 弹簧/布局动画由 App 根部 MotionConfig 处理；这里统一压平 CSS 过渡与关键帧 */
+html[data-reduce-motion='1'] *,
+html[data-reduce-motion='1'] *::before,
+html[data-reduce-motion='1'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

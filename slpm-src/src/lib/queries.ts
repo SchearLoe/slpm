@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
+import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, ExecutiveDashboard, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
 
 // ============ 任务 ============
 
@@ -970,6 +970,12 @@ export function useLinkWorkspace(productId: string | undefined) {
       qc.invalidateQueries({ queryKey: ['product-detail', productId] });
       qc.invalidateQueries({ queryKey: PRODUCTS_KEY });
       qc.invalidateQueries({ queryKey: ['workspaces'] });
+      // Bug#3 修复（R3.1 回归发现）：关联新项目后其需求要进入需求池，
+      // 必须同时失效产品任务/成员/统计缓存，否则需求池与负责人选择器
+      // 持续展示关联前的旧数据（空池 / 空成员表）。
+      qc.invalidateQueries({ queryKey: ['product-tasks'] });
+      qc.invalidateQueries({ queryKey: ['product-members'] });
+      qc.invalidateQueries({ queryKey: ['product-stats'] });
     },
   });
 }
@@ -985,6 +991,10 @@ export function useUnlinkWorkspace(productId: string | undefined) {
       qc.invalidateQueries({ queryKey: ['product-detail', productId] });
       qc.invalidateQueries({ queryKey: PRODUCTS_KEY });
       qc.invalidateQueries({ queryKey: ['workspaces'] });
+      // 与 useLinkWorkspace 对齐：取消关联后需求池/成员表需剔除该项目数据
+      qc.invalidateQueries({ queryKey: ['product-tasks'] });
+      qc.invalidateQueries({ queryKey: ['product-members'] });
+      qc.invalidateQueries({ queryKey: ['product-stats'] });
     },
   });
 }
@@ -1545,6 +1555,32 @@ export function useDeleteDepartment() {
       return id;
     },
     onSuccess: () => invalidateDepartments(qc),
+  });
+}
+
+// R3.1：授予/撤销高管（领导驾驶舱）权限（system_admin）
+export function useSetUserRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, role }: { id: string; role: 'executive' | '成员' }) => {
+      const res = await api.patch<{ user: { id: string; name: string; role: string } }>(`/users/${id}/role`, { role });
+      return res.data.user;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['directory-users'] });
+    },
+  });
+}
+
+// R3.1：领导驾驶舱聚合（executive/system_admin）
+export function useExecutiveDashboard() {
+  return useQuery({
+    queryKey: ['executive-dashboard'],
+    queryFn: async () => {
+      const res = await api.get<ExecutiveDashboard>('/executive/dashboard');
+      return res.data;
+    },
+    retry: false, // 非高管 403 不重试
   });
 }
 

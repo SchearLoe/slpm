@@ -4,6 +4,44 @@
 
 ---
 
+## 2026-11-30
+
+### R3.1：领导驾驶舱（Executive Dashboard）—— 经营 / 资源 / 交付三张盘
+
+按《功能演进计划.md》R3 主线落地 R3.1。无数据库迁移（`User.role` 为字符串字段，`executive` 值直接可用）。
+
+#### 后端
+
+- **新角色 `executive`**（用户级，全局只读）：由 `system_admin` 在设置中心·组织架构授予/撤销（`PATCH /api/users/:id/role`，白名单仅 `executive | 成员`，不提供 system_admin 授予入口避免权限面扩散；system_admin 与 executive 均可访问驾驶舱）。授权/撤销写审计日志（`executive_grant`）。
+- **`GET /api/executive/dashboard`**（executive/system_admin，403 其余）：实时聚合三张盘，响应带 `generatedAt` 统计时点与 `month` 口径。
+  - 经营盘：项目总数 / 在营 / 已关闭 + 11 阶段（立项→关闭）分布漏斗；
+  - 资源盘：本月总工时、部门工时归集（TimeLog × UserDepartment，多部门成员计入每部门，与工时审批口径一致）、未分配部门工时提示、成员工时 Top10；
+  - 交付盘：在营项目健康度（完成率 / 实际 vs 预估工时偏差 / 逾期任务 / 延期里程碑，无预估工时记 null 不误判）、风险项目计数、逾期任务 Top10（含 T-x 编号 / 负责人 / 项目）。
+- 用户目录（`GET /api/users`）下发 `role` 字段供前端徽标与开关。
+
+#### 前端
+
+- **新页面 `/executive`（ExecutiveDashboardPage）**：四卡 KPI（在建项目 / 本月总工时 / 风险项目 / 逾期任务）+ 经营盘阶段漏斗条 + 资源盘部门工时条 + 成员 Top10 + 交付盘项目健康度卡 + 逾期任务表格；顶部标注实时聚合统计时点，全部只读。
+- **导航接入**：侧边栏首位「领导驾驶舱」（仅 executive/system_admin 可见，不受工作区角色导航顺序影响）；⌘K 命令面板新增入口；executive 用户根路径默认着陆驾驶舱。
+- **设置中心·组织架构新增「高管授权」卡片**（system_admin）：用户目录行内授予/撤销，系统管理员行不可操作。
+- 新 Hook：`useExecutiveDashboard`（403 不重试）、`useSetUserRole`。
+
+#### 顺带修复（本轮全功能实测发现）
+
+- **Bug#1（P1 高）演示种子永不触发**：`/register` 在同一事务先建「我的工作区」再调用 `seedDemoForUser`，后者以「库内无工作区」为条件 → 条件恒假，演示项目成为死代码。修复：以「注册前库内工作区数 === 0」为准传入 `force`，并打通 `seedDemoForUser` 的 force 路径（已实测：全新注册播种「演示项目」+ 6 条【示例】任务）。
+- **Bug#2（P3 低）「减弱动效」开关无消费者**：仅写 `data-reduce-motion` 属性。修复：`lib/reduceMotion.ts`（localStorage + dataset + 事件广播）→ App 根部 `MotionConfig reducedMotion`（弹簧/布局动画即时化）+ index.css 全局 CSS 过渡降级，设置真实生效。
+- **Bug#3（P1 高）关联产品线后需求池/成员表不刷新**：`useLinkWorkspace`/`useUnlinkWorkspace` 未失效 `product-tasks`/`product-members`/`product-stats` 缓存 → 关联新项目后需求池为空、负责人选择器无成员，直至整页刷新。修复：补齐三类缓存失效（四角色全流程 E2E 发现）。
+- **Bug#4（P3 低）邀请弹窗角色不重置**：连续邀请时角色选择器保留上一次的选择。修复：邀请成功后重置为默认 Dev。
+- **构建（P2 中）`prisma migrate reset` 必然失败**：`package.json` 的 `prisma.seed` 指向不存在的 `prisma/seed.ts`。修复：移除死配置与死脚本（演示种子走 `npm run seed:demo`）。
+
+#### E2E
+
+- 新增 `e2e/r31.spec.ts` 4 用例：system_admin 三张盘渲染、高管授权卡片、授予→高管着陆→撤销全链路、普通成员导航不可见 + 直达 /executive 403 友好降级。
+- 新增 `e2e/full-loop.spec.ts` 四角色全流程闭环单用例（PO 产品线+版本 → PM 项目+档案+阶段流转+邀请 → PO 关联+需求池指派 → Dev 拖拽推进+工时+@提及 → QA Bug 闭环 → PM 工时批准+甘特+驾驶舱联动）。
+- 前后端 `tsc --noEmit` 零错误。
+
+---
+
 ## 2026-10-10
 
 ### R2.4：权限细化 —— 部门维度工时可见性 + 审计项目筛选（R2 收官）

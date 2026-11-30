@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   Layers, CheckSquare, LayoutDashboard, FileText, Calendar, Users, BarChart3,
-  BookOpen, Settings, Plus, Command as CommandIcon, Bell, Timer,
+  BookOpen, Settings, Plus, Command as CommandIcon, Bell, Timer, Crown,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -17,6 +18,8 @@ import { SettingsCenterPage } from '@/pages/SettingsCenterPage';
 import { ProductManagementPage } from '@/pages/ProductManagementPage';
 import { TaskDetailPage } from '@/pages/TaskDetailPage';
 import { TimeLogsPage } from '@/pages/TimeLogsPage';
+import { ExecutiveDashboardPage } from '@/pages/ExecutiveDashboardPage';
+import { useAuth } from '@/context/AuthContext';
 import { NewTaskModal } from '@/components/modals/NewTaskModal';
 import { EditTaskModal } from '@/components/modals/EditTaskModal';
 import { CommandPalette, CommandItem } from '@/components/ui/CommandPalette';
@@ -25,6 +28,7 @@ import { getRoleConfig } from '@/lib/roleConfig';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { RouteTransition } from '@/components/ui/PageTransition';
 import { RequireAuth } from '@/components/RequireAuth';
+import { useReduceMotion } from '@/lib/reduceMotion';
 
 // 路由路径 ↔ NavTab 映射
 const TAB_ORDER: NavTab[] = [
@@ -38,6 +42,7 @@ const TAB_ORDER: NavTab[] = [
   'analytics',
   'knowledge',
   'settings',
+  'executive',
 ];
 
 const PATH_TO_TAB: Record<string, NavTab> = {
@@ -51,24 +56,28 @@ const PATH_TO_TAB: Record<string, NavTab> = {
   '/analytics': 'analytics',
   '/knowledge': 'knowledge',
   '/settings': 'settings',
+  '/executive': 'executive',
 };
 
 function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isNewTaskOpen, setIsNewTaskOpen, currentRole } = useApp();
+  const { user } = useAuth();
   const prevTabIndex = useRef(0);
   const [direction, setDirection] = useState(1);
   // P8：全局命令面板 + 键盘快捷键
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // P2-1：根据角色着陆页重定向（仅根路径 / 时触发）
+  // R3.1：executive（用户级角色）着陆领导驾驶舱；其余按工作区角色着陆
+  const isExecutive = user?.role === 'executive';
   const roleCfg = getRoleConfig(currentRole);
+  const landingPage = isExecutive ? ('executive' as NavTab) : roleCfg.landingPage;
   React.useEffect(() => {
     if (location.pathname === '/') {
-      navigate(`/${roleCfg.landingPage}`, { replace: true });
+      navigate(`/${landingPage}`, { replace: true });
     }
-  }, [location.pathname, roleCfg.landingPage, navigate]);
+  }, [location.pathname, landingPage, navigate]);
 
   // 从 URL 推导当前 NavTab
   const activeTab = PATH_TO_TAB[location.pathname] ?? 'tasks';
@@ -94,6 +103,9 @@ function MainLayout() {
       { id: 'nav-analytics', title: '智能分析', subtitle: 'AI 效能推演', icon: <BarChart3 className="w-4 h-4" />, section: '导航', keywords: 'analytics 分析 ai', action: () => navigate('/analytics') },
       { id: 'nav-knowledge', title: '知识库', subtitle: 'SOP · 最佳实践', icon: <BookOpen className="w-4 h-4" />, section: '导航', keywords: 'knowledge 知识库 文档 wiki', action: () => navigate('/knowledge') },
       { id: 'nav-settings', title: '设置中心', subtitle: '主题 · 通知 · 偏好', icon: <Settings className="w-4 h-4" />, section: '导航', keywords: 'settings 设置 preference', action: () => navigate('/settings') },
+      ...(user?.role === 'executive' || user?.role === 'system_admin'
+        ? [{ id: 'nav-executive', title: '领导驾驶舱', subtitle: '经营 · 资源 · 交付三张盘', icon: <Crown className="w-4 h-4" />, section: '导航' as const, keywords: 'executive 驾驶舱 领导 dashboard 经营', action: () => navigate('/executive') }]
+        : []),
     ];
     const actions: CommandItem[] = [
       { id: 'act-new-task', title: '新建任务', subtitle: '创建一个新任务', icon: <Plus className="w-4 h-4" />, section: '操作', keywords: 'new task create 新建 创建', shortcut: 'N', action: () => setIsNewTaskOpen(true) },
@@ -157,6 +169,8 @@ function MainLayout() {
         return { title: '知识库', subtitle: '沉淀最佳实践 · 团队 SOP 规格标准' };
       case 'settings':
         return { title: '设置中心', subtitle: '自定义液态玻璃视觉与协同偏好' };
+      case 'executive':
+        return { title: '领导驾驶舱', subtitle: '经营 · 资源 · 交付三张盘 · 全局只读' };
     }
   };
 
@@ -193,6 +207,7 @@ function MainLayout() {
                 <Route path="/analytics" element={<AIAnalyticsPage />} />
                 <Route path="/knowledge" element={<KnowledgeBasePage />} />
                 <Route path="/settings" element={<SettingsCenterPage />} />
+                <Route path="/executive" element={<ExecutiveDashboardPage />} />
                 <Route path="*" element={<Navigate to="/tasks" replace />} />
               </Routes>
             </RouteTransition>
@@ -218,9 +233,13 @@ function AuthedApp() {
 }
 
 export default function App() {
+  // Bug#2 修复：设置中心「减弱动效」真实生效 —— 弹簧/布局动画即时化（CSS 过渡由 index.css 降级）
+  const reduceMotion = useReduceMotion();
   return (
-    <AppProvider>
-      <AuthedApp />
-    </AppProvider>
+    <MotionConfig reducedMotion={reduceMotion ? 'always' : 'never'}>
+      <AppProvider>
+        <AuthedApp />
+      </AppProvider>
+    </MotionConfig>
   );
 }
