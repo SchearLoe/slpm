@@ -39,6 +39,7 @@ type DeptRow = {
   id: string;
   name: string;
   parentId: string | null;
+  costRate: number | null;
   leader: { id: string; name: string; avatar: string | null } | null;
   members: { userId: string; isPrimary: boolean; user: { id: string; name: string; avatar: string | null } }[];
 };
@@ -48,6 +49,8 @@ function publicDept(d: DeptRow) {
     id: d.id,
     name: d.name,
     parentId: d.parentId,
+    // R3.2：成本单价下发给 system_admin（组织架构可编辑）；普通成员仅展示用途
+    costRate: d.costRate,
     leader: d.leader,
     members: d.members.map((m) => ({ userId: m.userId, name: m.user.name, avatar: m.user.avatar, isPrimary: m.isPrimary })),
     memberCount: d.members.length,
@@ -62,7 +65,7 @@ router.get(
     const depts = await prisma.department.findMany({
       where: { archivedAt: null },
       orderBy: [{ name: 'asc' }],
-      select: { id: true, name: true, parentId: true, ...DEPT_INCLUDE },
+      select: { id: true, name: true, parentId: true, costRate: true, ...DEPT_INCLUDE },
     });
     res.json({ departments: depts.map(publicDept) });
   }),
@@ -104,7 +107,7 @@ router.post(
     const dept = await prisma.$transaction(async (tx) => {
       const created = await tx.department.create({
         data: { name: d.name, parentId: d.parentId ?? null, leaderId: d.leaderId ?? null },
-        select: { id: true, name: true, parentId: true, ...DEPT_INCLUDE },
+        select: { id: true, name: true, parentId: true, costRate: true, ...DEPT_INCLUDE },
       });
       if (d.memberIds.length > 0) {
         await tx.userDepartment.createMany({
@@ -112,7 +115,7 @@ router.post(
           skipDuplicates: true,
         });
       }
-      return tx.department.findUniqueOrThrow({ where: { id: created.id }, select: { id: true, name: true, parentId: true, ...DEPT_INCLUDE } });
+      return tx.department.findUniqueOrThrow({ where: { id: created.id }, select: { id: true, name: true, parentId: true, costRate: true, ...DEPT_INCLUDE } });
     });
 
     writeAudit(
@@ -130,6 +133,8 @@ const updateSchema = z.object({
   parentId: z.string().optional().nullable(),
   leaderId: z.string().optional().nullable(),
   memberIds: z.array(z.string()).optional(),
+  // R3.2：人力成本单价（元/工时，部门均值）；null = 清除（该部门工时不计成本）
+  costRate: z.number().min(0).max(100000).nullable().optional(),
 });
 
 router.patch(
@@ -177,6 +182,7 @@ router.patch(
       if (d.name !== undefined) data.name = d.name;
       if (d.parentId !== undefined) data.parentId = d.parentId;
       if (d.leaderId !== undefined) data.leaderId = d.leaderId;
+      if (d.costRate !== undefined) data.costRate = d.costRate;
       if (Object.keys(data).length > 0) {
         await tx.department.update({ where: { id: deptId }, data });
       }
@@ -195,7 +201,7 @@ router.patch(
           });
         }
       }
-      return tx.department.findUniqueOrThrow({ where: { id: deptId }, select: { id: true, name: true, parentId: true, ...DEPT_INCLUDE } });
+      return tx.department.findUniqueOrThrow({ where: { id: deptId }, select: { id: true, name: true, parentId: true, costRate: true, ...DEPT_INCLUDE } });
     });
 
     writeAudit(

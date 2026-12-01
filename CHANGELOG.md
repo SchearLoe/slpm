@@ -4,6 +4,43 @@
 
 ---
 
+## 2026-12-01
+
+### R3.2：成本与回款（轻量财务）—— 合同额 / 回款节点 / 人力成本
+
+按《功能演进计划.md》R3 主线推进 R3.2。1 个数据库迁移（`20261201023221_r32_contract_payment`），无新增依赖。
+
+#### 数据模型
+
+- `Workspace` 新增 `contractAmount Float?`（合同额，元；空 = 未录入）。
+- 新模型 `PaymentNode`（回款节点）：`{ workspaceId, name, amount, dueDate?, paidAt?, note, order }`，随项目级联删除；状态派生（paid / overdue / pending），不落库。
+- `Department` 新增 `costRate Float?`（人力成本单价，元/工时，部门均值口径；空 = 该部门工时不计成本）。
+
+#### 后端
+
+- **合同回款路由**（`contract.routes.ts`，挂载于 `/api/workspaces`）：
+  - `GET /:id/contract`：合同额 + 节点列表 + 回款汇总（计划/已到账/进度%）。成员任意角色可读；executive/system_admin 全局只读（驾驶舱口径）；**响应触发到期提醒扫描**（7 天内到期或已逾期未回款 → 通知工作区 admin/pm，同节点 3 天去重，best-effort 不阻塞）。
+  - `PATCH /:id/contract`：维护合同额（PM/Admin，写审计 `contract_update`）。
+  - 节点 CRUD：`POST /:id/payments` / `PATCH /:id/payments/:nodeId` / `DELETE /:id/payments/:nodeId`（均 PM/Admin，写审计）；`POST /:id/payments/:nodeId/paid`（到账登记/撤销，写审计 `payment_received`）。
+  - `GET /:id/cost`：项目人力成本聚合（**仅 PM/Admin**，成本属经营敏感数据）—— 总工时/总成本/未计价工时/按月曲线/成员成本表。口径：工时 × 成员主属部门单价。
+- **驾驶舱扩展**（`GET /api/executive/dashboard`）：经营盘新增 `contractTotal`（在营合同总额）/ `contractCount` / `paymentPlanned` / `paymentReceived` / `paymentProgress` / `overduePaymentCount`；交付盘新增 `totalLaborCost` 与项目级 `laborCost`。
+- 部门 API：创建/编辑支持 `costRate`（system_admin），`publicDept` 下发单价供前端展示。
+
+#### 前端
+
+- **项目总览「合同与回款」面板**（`ContractPanel`）：合同额/合同号/客户展示、回款进度条、节点三态徽标（已到账/逾期/待回款）、到账登记/撤销、节点增删（二次确认）、人力成本行（合计 + 未计价提示 + 近月成本）；无数据且不可编辑不占版面。
+- **驾驶舱**：经营盘补「在营合同总额 / 回款进度（节点口径）」块；交付盘头部「全局人力成本」+ 项目卡「成本 xxx 元」。
+- **设置中心·组织架构**：部门编辑弹窗新增「人力成本单价（元/工时）」，部门树行显示单价徽标。
+- 新 Hook：`useContract` / `useSetContractAmount` / `useCreatePaymentNode` / `useUpdatePaymentNode` / `useMarkPaymentPaid` / `useDeletePaymentNode` / `useProjectCost`。
+
+#### 验证
+
+- API 冒烟 `slpm-server/scripts/r32-smoke.mjs` **24/24 通过**：成员读/Dev 写 403、合同额维护、节点三态流转（paid→撤销→overdue）、进度 30% 精确断言、非法参数 400、到期提醒产生 + 3 天去重、成本单价 × 工时精确计算、Dev 读成本 403、驾驶舱经营/交付盘全部新字段。
+- E2E 新增 `e2e/r32.spec.ts` 3 用例（PM 合同录入→节点→到账/撤销→自清理；admin 部门单价→总览成本→驾驶舱三卡；成员侧 403 兜底与编辑隐藏），测试节点自清理防堆积。
+- 前后端 `tsc --noEmit` 零错误。
+
+---
+
 ## 2026-11-30
 
 ### R3.1：领导驾驶舱（Executive Dashboard）—— 经营 / 资源 / 交付三张盘

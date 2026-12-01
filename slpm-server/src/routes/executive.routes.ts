@@ -33,15 +33,15 @@ router.get(
     const now = new Date();
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    const [workspaces, monthLogs, userDepartments, tasks, overdueTasks] = await Promise.all([
-      prisma.workspace.findMany({ select: { id: true, name: true, stage: true } }),
+    const [workspaces, monthLogs, userDepartments, tasks, overdueTasks, paymentNodes, allLogs] = await Promise.all([
+      prisma.workspace.findMany({ select: { id: true, name: true, stage: true, contractAmount: true } }),
       prisma.timeLog.findMany({
         where: { date: { startsWith: month } },
         select: { userId: true, hours: true },
       }),
       prisma.userDepartment.findMany({
         where: { department: { archivedAt: null } },
-        select: { userId: true, isPrimary: true, department: { select: { id: true, name: true } } },
+        select: { userId: true, isPrimary: true, department: { select: { id: true, name: true, costRate: true } } },
       }),
       prisma.task.findMany({
         where: { archived: false },
@@ -60,6 +60,12 @@ router.get(
           workspace: { select: { name: true } },
         },
       }),
+      // R3.2：经营盘 —— 回款计划/到账聚合（全量节点，按工作区归属）
+      prisma.paymentNode.findMany({
+        select: { workspaceId: true, amount: true, paidAt: true, dueDate: true },
+      }),
+      // R3.2：项目人力成本 = 全部工时 × 成员主属部门单价
+      prisma.timeLog.findMany({ select: { workspaceId: true, userId: true, hours: true } }),
     ]);
 
     // ---- 经营盘：阶段漏斗 ----
@@ -123,11 +129,44 @@ router.get(
         spentHours: Math.round(spent * 10) / 10,
         // 进度偏差：无预估记 null；>100% 表示实际消耗超预算
         effortDeviation: estimated > 0 ? Math.round((spent / estimated) * 100) : null,
+        // R3.2：人力成本（下方按工时×部门单价回填）
+        laborCost: 0,
       };
     });
     const closedStages = new Set(['关闭']);
     const activeHealth = health.filter((h) => !closedStages.has(h.stage));
     const atRisk = activeHealth.filter((h) => h.overdue > 0 || (h.effortDeviation ?? 0) > 100 || h.milestonesOverdue > 0).length;
+
+    // ---- R3.2 经营盘：合同额与回款 ----
+    // 合同额：已录入合同的在营项目合计（关闭项目不计入经营盘总额）
+    const contractSummaries = workspaces.map((w) => {
+      const nodes = paymentNodes.filter((n) => n.workspaceId === w.id);
+      const planned = nodes.reduce((s, n) => s + n.amount, 0);
+      const received = nodes.filter((n) => n.paidAt).reduce((s, n) => s + n.amount, 0);
+      const overdue = nodes.filter((n) => !n.paidAt && n.dueDate && n.dueDate.getTime() < now.getTime()).length;
+      return { workspaceId: w.id, name: w.name, closed: closedStages.has(w.stage), contractAmount: w.contractAmount, planned, received, overdueNodes: overdue };
+    });
+    const contractTotal = contractSummaries.filter((c) => !c.closed).reduce((s, c) => s + (c.contractAmount ?? 0), 0);
+    const paymentPlanned = contractSummaries.filter((c) => !c.closed).reduce((s, c) => s + c.planned, 0);
+    const paymentReceived = contractSummaries.reduce((s, c) => s + c.received, 0);
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+
+    // ---- R3.2 交付盘：项目人力成本（全部工时 × 主属部门单价） ----
+    const primaryDeptByUser = new Map<string, { rate: number | null }>();
+    for (const [uid, list] of userDepartments.reduce((m, ud) => m.set(ud.userId, [...(m.get(ud.userId) ?? []), ud]), new Map<string, typeof userDepartments>())) {
+      const primary = list.find((x) => x.isPrimary) ?? list[0];
+      primaryDeptByUser.set(uid, { rate: primary.department.costRate ?? null });
+    }
+    const costByWs = new Map<string, number>();
+    for (const log of allLogs) {
+      const rate = primaryDeptByUser.get(log.userId)?.rate ?? null;
+      if (rate === null) continue;
+      costByWs.set(log.workspaceId, (costByWs.get(log.workspaceId) ?? 0) + log.hours * rate);
+    }
+    for (const h of health) {
+      h.laborCost = round2(costByWs.get(h.workspaceId) ?? 0);
+    }
+    const totalLaborCost = round2([...costByWs.values()].reduce((s, v) => s + v, 0));
 
     res.json({
       generatedAt: now.toISOString(),
@@ -137,6 +176,13 @@ router.get(
         activeProjects: workspaces.length - closedCount,
         closedProjects: closedCount,
         byStage: [...byStage.entries()].map(([stage, count]) => ({ stage, count })),
+        // R3.2：合同额 / 回款进度（关闭项目不计总额；到账含历史关闭项目）
+        contractTotal: round2(contractTotal),
+        contractCount: contractSummaries.filter((c) => !c.closed && c.contractAmount !== null).length,
+        paymentPlanned: round2(paymentPlanned),
+        paymentReceived: round2(paymentReceived),
+        paymentProgress: paymentPlanned > 0 ? Math.round((paymentReceived / paymentPlanned) * 100) : null,
+        overduePaymentCount: contractSummaries.reduce((s, c) => s + c.overdueNodes, 0),
       },
       resource: {
         monthTotalHours: Math.round(monthLogs.reduce((s, l) => s + l.hours, 0) * 10) / 10,
@@ -154,6 +200,8 @@ router.get(
       delivery: {
         projectCount: activeHealth.length,
         atRiskCount: atRisk,
+        // R3.2：全局人力成本（工时 × 主属部门单价合计；部门未设单价工时不计费）
+        totalLaborCost,
         projects: health.sort((a, b) => b.overdue - a.overdue || b.effortDeviation! - a.effortDeviation!),
         overdueTasks: overdueTasks.map((t) => ({
           id: t.id,

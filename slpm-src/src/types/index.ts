@@ -70,6 +70,8 @@ export interface WorkspaceMembership {
   planEnd?: string | null;
   projectManager?: string;
   preSales?: string;
+  // R3.2：合同额（元）
+  contractAmount?: number | null;
 }
 
 export interface WorkspaceMember {
@@ -96,6 +98,8 @@ export interface Department {
   id: string;
   name: string;
   parentId: string | null;
+  // R3.2：人力成本单价（元/工时，部门均值；system_admin 可编辑）
+  costRate?: number | null;
   leader: { id: string; name: string; avatar: string | null } | null;
   members: DepartmentMember[];
   memberCount: number;
@@ -431,6 +435,13 @@ export interface ExecutiveDashboard {
     activeProjects: number;
     closedProjects: number;
     byStage: { stage: string; count: number }[];
+    // R3.2：合同额 / 回款进度（关闭项目不计总额；到账含历史关闭项目）
+    contractTotal: number;
+    contractCount: number;
+    paymentPlanned: number;
+    paymentReceived: number;
+    paymentProgress: number | null;
+    overduePaymentCount: number;
   };
   resource: {
     monthTotalHours: number;
@@ -442,6 +453,8 @@ export interface ExecutiveDashboard {
   delivery: {
     projectCount: number;
     atRiskCount: number;
+    // R3.2：全局人力成本（工时 × 主属部门单价；未设单价工时不计费）
+    totalLaborCost: number;
     projects: {
       workspaceId: string;
       name: string;
@@ -455,6 +468,7 @@ export interface ExecutiveDashboard {
       estimatedHours: number;
       spentHours: number;
       effortDeviation: number | null;
+      laborCost: number;
     }[];
     overdueTasks: {
       id: string;
@@ -466,6 +480,54 @@ export interface ExecutiveDashboard {
       workspace: string;
     }[];
   };
+}
+
+// ============ R3.2：合同与回款（轻量财务） ============
+
+export type PaymentNodeStatus = 'paid' | 'overdue' | 'pending';
+
+export interface PaymentNode {
+  id: string;
+  workspaceId: string;
+  name: string;
+  amount: number;
+  dueDate: string | null;
+  paidAt: string | null;
+  note: string;
+  order: number;
+  status: PaymentNodeStatus;
+}
+
+export interface ContractInfo {
+  workspaceId: string;
+  workspaceName: string;
+  clientName: string;
+  contractNo: string;
+  contractAmount: number | null;
+  nodes: PaymentNode[];
+  summary: {
+    planned: number;
+    received: number;
+    progress: number | null;
+  };
+}
+
+// 项目人力成本聚合（PM/Admin 可见）
+export interface ProjectCostSummary {
+  totalHours: number;
+  totalCost: number;
+  unpricedHours: number;
+  byMonth: { month: string; hours: number; cost: number }[];
+  byMember: {
+    userId: string;
+    name: string;
+    avatar: string | null;
+    department: string;
+    rate: number | null;
+    hours: number;
+    cost: number;
+    priced: boolean;
+  }[];
 }
 
 // ============ 审计日志（P6-C） ============

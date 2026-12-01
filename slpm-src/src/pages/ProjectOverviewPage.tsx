@@ -18,6 +18,7 @@ import { computeOverview, computeMemberLoad, OverviewStats } from '@/lib/aggrega
 import { apiError } from '@/lib/api';
 import { useApp } from '@/context/AppContext';
 import { getRoleConfig } from '@/lib/roleConfig';
+import { ContractPanel } from '@/components/dashboard/ContractPanel';
 
 // 阶段 → 展示用的进度条颜色（与原 modules 视觉风格保持一致）
 const PHASE_COLOR: Record<string, string> = {
@@ -265,6 +266,11 @@ export const ProjectOverviewPage: React.FC = () => {
           </GlassCard>
         );
       })()}
+
+      {/* R3.2：合同与回款（成员可见读；PM/Admin 可编辑；数据缺失且不可编辑不占版面） */}
+      {currentWorkspace && (
+        <ContractPanel workspaceId={currentWorkspace.id} canEdit={canEditProfile} closed={isClosed} />
+      )}
 
       <motion.div
         initial={{ opacity: 0, y: 10 }}

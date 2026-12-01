@@ -11,6 +11,8 @@ import {
   TrendingUp,
   Info,
   RefreshCw,
+  Banknote,
+  Wallet,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { SkeletonCards } from '@/components/ui/Skeleton';
@@ -161,6 +163,40 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <span>已关闭 {dash.business.closedProjects} 个</span>
             <span>在营 {dash.business.activeProjects} 个</span>
           </div>
+
+          {/* R3.2：合同额 / 回款进度 */}
+          <div className="mt-4 pt-3 border-t border-white/[0.06] space-y-2.5">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="flex items-center gap-1.5 text-white/55">
+                <Banknote className="w-3.5 h-3.5 text-emerald-300/80" /> 在营合同总额
+              </span>
+              <span className="font-bold text-white">{dash.business.contractTotal.toLocaleString('zh-CN')} 元</span>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-white/45">
+              <span>已录入合同 {dash.business.contractCount} 个项目</span>
+              <span>逾期回款 {dash.business.overduePaymentCount} 个节点</span>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-white/55">回款进度（节点口径）</span>
+                <span className={`font-bold ${dash.business.paymentProgress != null && dash.business.paymentProgress >= 100 ? 'text-emerald-300' : 'text-cyan-300'}`}>
+                  {dash.business.paymentProgress == null ? '未排期' : `${dash.business.paymentProgress}%`}
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, dash.business.paymentProgress ?? 0)}%` }}
+                  transition={springSoft}
+                  className="h-full rounded-full bg-gradient-to-r from-cyan-400/70 to-emerald-400/60"
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-white/35">
+                <span>已到账 {dash.business.paymentReceived.toLocaleString('zh-CN')} 元</span>
+                <span>计划 {dash.business.paymentPlanned.toLocaleString('zh-CN')} 元</span>
+              </div>
+            </div>
+          </div>
         </GlassCard>
 
         {/* 资源盘 */}
@@ -221,6 +257,13 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <Gauge className="w-4 h-4 text-violet-300" />
             <span className="text-[14px] font-bold text-white">交付盘 · 项目健康度</span>
           </div>
+          <div className="mb-3 flex items-center justify-between text-[11px] text-white/45 -mt-1">
+            <span className="flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5 text-violet-300/70" /> 全局人力成本
+              <span className="text-white/80 font-bold">{dash.delivery.totalLaborCost.toLocaleString('zh-CN')} 元</span>
+            </span>
+            <span className="text-white/30">工时 × 部门单价</span>
+          </div>
           {dash.delivery.projects.length === 0 ? (
             <EmptyState icon={<Gauge className="w-7 h-7" />} title="暂无项目" description="创建项目并分配任务后可见健康度" />
           ) : (
@@ -250,6 +293,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                       工时偏差 {p.effortDeviation === null ? '—' : `${p.effortDeviation}%`}
                     </span>
                     <span>{p.spentHours}/{p.estimatedHours} h</span>
+                    {p.laborCost > 0 && <span>成本 {p.laborCost.toLocaleString('zh-CN')} 元</span>}
                   </div>
                 </div>
               ))}

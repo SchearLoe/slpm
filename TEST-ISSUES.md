@@ -1,6 +1,16 @@
 # SLPM 全功能测试报告与问题记录
 
-> 测试时间：2026-11-30（R3.1 轮）· 测试方式：六角色 GUI 实测（ZCode 内嵌浏览器）+ Playwright 全量回归（真实 Chromium）
+> 测试时间：2026-12-01（R3.2 轮）· 测试方式：API 冒烟（24 断言）+ Playwright 全量回归（真实 Chromium）
+> 测试账号：admin@slpm.local（system_admin）、chen_po@slpm.test（陈产品/PO）、wang_pm@slpm.test（王项目/PM）、li_dev@slpm.test（李开发/Dev）、zhao_qa@slpm.test（赵测试/QA）、liu_boss@slpm.test（刘总/高管），口令 Test1234（仅本地测试库）
+> 范围：R3.2 合同与回款全链路（合同额/回款节点/到账/成本/驾驶舱）+ 既有全量回归
+
+## 〇三、R3.2 轮（2026-12-01）验证记录
+
+- API 冒烟 24/24：权限矩阵（Dev 读合同 200 / 写 403 / 读成本 403）、节点三态流转（paid → 撤销 → overdue）、进度 30% 精确断言、参数 400、到期提醒产生 + 3 天去重、成本 = 工时 × 主属部门单价（200 元/h × 2h = 400 元精确命中）、驾驶舱经营/交付盘新字段。
+- E2E r32.spec 3/3：PM 录入合同额 → 建节点 → 到账/撤销（徽标翻转）→ 自清理；admin 设部门单价 → 总览成本卡 → 驾驶舱三卡联动；成员侧不显示成本与编辑入口。
+- 本轮未发现产品缺陷；首轮 E2E 中「撤销到账命中旧节点行」为测试选择器问题（历史冒烟遗留节点），已改为按节点名重定位并补自清理。
+
+## 〇、R3.1 轮（2026-11-30）主流程验证（全部走通 ✅）
 > 测试账号：admin@slpm.local（system_admin）、chen_po@slpm.test（陈产品/PO）、wang_pm@slpm.test（王项目/PM）、li_dev@slpm.test（李开发/Dev）、zhao_qa@slpm.test（赵测试/QA）、liu_boss@slpm.test（刘总/高管候选人），口令 Test1234（仅本地测试库）
 > 范围：除「智能分析」外全部页面与按钮；设置中心本轮覆盖组织架构（高管授权/部门）与工作日历，其余页签沿用既有回归
 > 环境说明：ZCode 内嵌浏览器在隐藏页签下 rAF 冻结 → framer-motion `AnimatePresence mode="wait"` 内容切换不完成（与 TEST-ISSUES 2026-09-04 第三节同一伪影）。本轮交互测试以仓库 Playwright（真实 Chromium、rAF 正常）为主通道，GUI 实测覆盖账号注册/登录/登出、组织架构、导航接入。

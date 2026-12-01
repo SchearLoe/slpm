@@ -332,6 +332,8 @@ model Workspace {
   planEnd          DateTime? // 计划完成
   projectManager   String    @default("") // 项目经理（姓名文本，档案性质）
   preSales         String    @default("") // 售前负责人
+  // R3.2：轻量财务 —— 合同额（元）；回款节点见 PaymentNode。PM/Admin 维护，驾驶舱经营盘聚合
+  contractAmount   Float?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -354,6 +356,28 @@ model Workspace {
   timeLogs      TimeLog[]
   // R2.0：工作区节假日（工作日历；全局假期 workspaceId 为空，走独立关系）
   holidays      Holiday[]
+  // R3.2：合同回款节点
+  paymentNodes  PaymentNode[]
+}
+
+// ============ R3.2：回款节点（轻量财务） ============
+// 合同签订/上线/初验/终验/维保等节点各占合同额一定金额；到账登记置 paidAt。
+// 状态派生：paid（已到账）/ overdue（到期未回）/ pending（待回款）。
+
+model PaymentNode {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String    @db.VarChar(60) // 节点名（如 签约款 / 初验款）
+  amount      Float // 回款金额（元）
+  dueDate     DateTime? // 约定回款日期
+  paidAt      DateTime? // 实际到账时间（null = 未到账）
+  note        String    @default("")
+  order       Int       @default(0) // 展示顺序
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId])
 }
 
 // ============ 标签（P6-A：工作区级标签库 + 颜色） ============
@@ -576,6 +600,8 @@ model Department {
   leaderId   String?
   leader     User?        @relation("DepartmentLeader", fields: [leaderId], references: [id], onDelete: SetNull)
   archivedAt DateTime?
+  // R3.2：人力成本单价（元/工时，部门均值口径）；空 = 未设置（该部门工时不计成本）
+  costRate   Float?
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 

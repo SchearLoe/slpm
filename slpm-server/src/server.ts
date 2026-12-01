@@ -26,6 +26,7 @@ import holidayRoutes from './routes/holiday.routes.js';
 import departmentRoutes from './routes/department.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import executiveRoutes from './routes/executive.routes.js';
+import contractRoutes from './routes/contract.routes.js';
 import { setupSocket } from './lib/ws.js';
 import { ensureSystemAdmin } from './lib/seed.js';
 import { errorHandler, notFound } from './middleware/error.js';
@@ -113,6 +114,8 @@ app.get('/api/health', async (_req, res) => {
 // ---- 路由 ----
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
+// R3.2：合同额 / 回款节点 / 人力成本（挂载在 workspaceRoutes 之后，路径不冲突）
+app.use('/api/workspaces', contractRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/schedules', scheduleRoutes);
 app.use('/api/articles', articleRoutes);

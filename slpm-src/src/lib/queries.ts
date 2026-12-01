@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, ExecutiveDashboard, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
+import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, ExecutiveDashboard, ContractInfo, PaymentNode, ProjectCostSummary, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
 
 // ============ 任务 ============
 
@@ -1538,7 +1538,7 @@ export function useCreateDepartment() {
 export function useUpdateDepartment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string } & Partial<{ name: string; parentId: string | null; leaderId: string | null; memberIds: string[] }>) => {
+    mutationFn: async ({ id, ...updates }: { id: string } & Partial<{ name: string; parentId: string | null; leaderId: string | null; memberIds: string[]; costRate: number | null }>) => {
       const res = await api.patch<{ department: Department }>(`/departments/${id}`, updates);
       return res.data.department;
     },
@@ -1583,6 +1583,113 @@ export function useExecutiveDashboard() {
     retry: false, // 非高管 403 不重试
   });
 }
+
+// ==================== R3.2：合同与回款（轻量财务） ====================
+
+// 合同额 + 回款节点（工作区成员可读；高管/超管全局只读）
+export function useContract(workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: ['contract', workspaceId],
+    queryFn: async () => {
+      const res = await api.get<{ contract: ContractInfo }>(`/workspaces/${workspaceId}/contract`);
+      return res.data.contract;
+    },
+    enabled: !!workspaceId,
+  });
+}
+
+// 维护合同额（PM/Admin；null = 清空）
+export function useSetContractAmount(workspaceId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (contractAmount: number | null) => {
+      const res = await api.patch<{ workspace: { id: string; contractAmount: number | null } }>(
+        `/workspaces/${workspaceId}/contract`,
+        { contractAmount },
+      );
+      return res.data.workspace;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['contract', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['executive-dashboard'] });
+    },
+  });
+}
+
+// 新建回款节点（PM/Admin）
+export function useCreatePaymentNode(workspaceId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; amount: number; dueDate?: string | null; note?: string; order?: number }) => {
+      const res = await api.post<{ node: PaymentNode }>(`/workspaces/${workspaceId}/payments`, input);
+      return res.data.node;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['contract', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['executive-dashboard'] });
+    },
+  });
+}
+
+// 编辑回款节点（PM/Admin）
+export function useUpdatePaymentNode(workspaceId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...updates }: { id: string; name?: string; amount?: number; dueDate?: string | null; note?: string; order?: number }) => {
+      const res = await api.patch<{ node: PaymentNode }>(`/workspaces/${workspaceId}/payments/${id}`, updates);
+      return res.data.node;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['contract', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['executive-dashboard'] });
+    },
+  });
+}
+
+// 到账登记 / 撤销（PM/Admin；paidAt=null 撤销）
+export function useMarkPaymentPaid(workspaceId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, paidAt }: { id: string; paidAt: string | null }) => {
+      const res = await api.post<{ node: PaymentNode }>(`/workspaces/${workspaceId}/payments/${id}/paid`, { paidAt });
+      return res.data.node;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['contract', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['executive-dashboard'] });
+    },
+  });
+}
+
+// 删除回款节点（PM/Admin）
+export function useDeletePaymentNode(workspaceId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/workspaces/${workspaceId}/payments/${id}`);
+      return id;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['contract', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['executive-dashboard'] });
+    },
+  });
+}
+
+// 项目人力成本聚合（PM/Admin）
+export function useProjectCost(workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: ['project-cost', workspaceId],
+    queryFn: async () => {
+      const res = await api.get<{ cost: ProjectCostSummary }>(`/workspaces/${workspaceId}/cost`);
+      return res.data.cost;
+    },
+    enabled: !!workspaceId,
+  });
+}
+
+// 部门成本单价（并入既有 updateDepartment：见 useUpdateDepartment 的 costRate 字段）
 
 // 用户目录（system_admin：组织架构分配成员的选择器数据源）
 export function useDirectoryUsers() {

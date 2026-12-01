@@ -238,30 +238,38 @@ export const SettingsCenterPage: React.FC = () => {
   const [deptFormOpen, setDeptFormOpen] = useState(false);
   // 编辑目标（null = 新建）；form 为弹窗表单状态
   const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
-  const [deptForm, setDeptForm] = useState<{ name: string; parentId: string; leaderId: string; memberIds: string[] }>({
-    name: '', parentId: '', leaderId: '', memberIds: [],
+  const [deptForm, setDeptForm] = useState<{ name: string; parentId: string; leaderId: string; memberIds: string[]; costRate: string }>({
+    name: '', parentId: '', leaderId: '', memberIds: [], costRate: '',
   });
   const [deptMemberFilter, setDeptMemberFilter] = useState('');
   const [pendingArchiveDept, setPendingArchiveDept] = useState<{ id: string; name: string } | null>(null);
   const openCreateDept = (parentId: string = '') => {
     setEditingDeptId(null);
-    setDeptForm({ name: '', parentId, leaderId: '', memberIds: [] });
+    setDeptForm({ name: '', parentId, leaderId: '', memberIds: [], costRate: '' });
     setDeptMemberFilter('');
     setDeptFormOpen(true);
   };
-  const openEditDept = (id: string, name: string, parentId: string | null, leaderId: string | null, memberIds: string[]) => {
+  const openEditDept = (id: string, name: string, parentId: string | null, leaderId: string | null, memberIds: string[], costRate: number | null) => {
     setEditingDeptId(id);
-    setDeptForm({ name, parentId: parentId ?? '', leaderId: leaderId ?? '', memberIds });
+    setDeptForm({ name, parentId: parentId ?? '', leaderId: leaderId ?? '', memberIds, costRate: costRate != null ? String(costRate) : '' });
     setDeptMemberFilter('');
     setDeptFormOpen(true);
   };
   const saveDept = async () => {
     if (!deptForm.name.trim()) { show('请填写部门名称'); return; }
+    // R3.2：成本单价解析（空 = 清除计价；非法值拦截）
+    let costRate: number | null = null;
+    if (deptForm.costRate.trim() !== '') {
+      const n = Number(deptForm.costRate);
+      if (!Number.isFinite(n) || n < 0) { show('成本单价必须是 ≥ 0 的数字'); return; }
+      costRate = n;
+    }
     const payload = {
       name: deptForm.name.trim(),
       parentId: deptForm.parentId || null,
       leaderId: deptForm.leaderId || null,
       memberIds: deptForm.memberIds,
+      ...(editingDeptId ? { costRate } : {}),
     };
     try {
       if (editingDeptId) {
@@ -941,11 +949,16 @@ export const SettingsCenterPage: React.FC = () => {
                     ))}
                   </span>
                   <span className="text-[10px] font-mono text-white/30">{d.memberCount} 人</span>
+                  {d.costRate != null && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-400/10 border border-cyan-400/25 text-cyan-300">
+                      {d.costRate} 元/工时
+                    </span>
+                  )}
                   <span className="flex items-center gap-1 ml-auto">
                     {isSystemAdmin && (
                       <>
                         <button
-                          onClick={() => openEditDept(d.id, d.name, d.parentId, d.leader?.id ?? null, d.members.map((m) => m.userId))}
+                          onClick={() => openEditDept(d.id, d.name, d.parentId, d.leader?.id ?? null, d.members.map((m) => m.userId), d.costRate ?? null)}
                           className="liquid-btn-ghost px-2 py-1 rounded-md text-[10px] text-white/55 hover:text-white"
                         >
                           编辑
@@ -1128,6 +1141,20 @@ export const SettingsCenterPage: React.FC = () => {
                           ]}
                         />
                       </div>
+                    </div>
+                    {/* R3.2：人力成本单价（元/工时，部门均值口径）—— 人力成本 = 工时 × 该单价 */}
+                    <div>
+                      <div className="text-[11px] text-white/40 mb-1">人力成本单价（元/工时，可选）</div>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={deptForm.costRate}
+                        onChange={(e) => setDeptForm({ ...deptForm, costRate: e.target.value })}
+                        placeholder="如 150（留空 = 该部门工时不计成本）"
+                        className="liquid-input w-full px-3.5 py-2.5 rounded-xl text-[12px] text-white"
+                      />
+                      <p className="text-[10px] text-white/30 mt-1.5">按成员主属部门取单价；用于项目人力成本与驾驶舱交付盘。</p>
                     </div>
                     {isSystemAdmin && (
                       <div>

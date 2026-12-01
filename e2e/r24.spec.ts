@@ -101,6 +101,14 @@ test.describe('R2.4 权限细化 + 节假日批量导入', () => {
       });
       expect(res.ok()).toBeTruthy();
       dept = (await res.json()).department;
+    } else {
+      // 复用幂等：memberIds 为全量覆盖语义，其它套件（如 R3.2 冒烟）可能改写过该部门，
+      // 这里无条件把主管/成员关系修复回用例预期，保证跨套件顺序无关。
+      const fix = await request.patch(`http://localhost:8080/api/departments/${dept.id}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        data: { leaderId: bId, memberIds: [cId] },
+      });
+      expect(fix.ok()).toBeTruthy();
     }
 
     // C 在一个任务上登记工时
