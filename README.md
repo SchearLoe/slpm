@@ -1,9 +1,113 @@
-# SLPM — Smart Liquid Project Manager
+<div align="center">
 
-> 液态毛玻璃风格 · 智能任务与项目管理  
+<h1>SLPM · 智能液态项目管理</h1>
 
+<p><b>产品线 → 项目 → 任务三层建模 · 看板 / 甘特 / 工时 / 驾驶舱一体 · AI 与实时协同内置</b></p>
 
-SLPM 是一个全栈项目管理系统，前端基于高保真 Liquid Glass 交互原型改造，后端采用 Node.js + Express + Prisma + PostgreSQL，支持多工作区、RBAC 职能角色（PM/Dev/QA/PO）、产品线（Product→Workspace→Task 三层）、甘特图与燃尽图、任务评论/活动流、文件上传与版本管理、AI 智能建议（流式 SSE）、WebSocket 实时推送（通知 + 在线状态）、看板拖拽、日程冲突预警、忘记密码等完整生产特性。
+<p>
+<img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white">
+<img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white">
+<img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white">
+<img alt="Node.js" src="https://img.shields.io/badge/Node.js-%E2%89%A5%2020-339933?logo=node.js&logoColor=white">
+<img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white">
+<img alt="Prisma" src="https://img.shields.io/badge/Prisma-5-2D3748?logo=prisma&logoColor=white">
+<img alt="License" src="https://img.shields.io/badge/License-ISC-blue">
+</p>
+
+<p>
+<a href="#快速启动">快速开始</a> ·
+<a href="#界面一览">界面一览</a> ·
+<a href="#核心能力">核心能力</a> ·
+<a href="#技术栈">技术栈</a> ·
+<a href="#api-端点">API 文档</a>
+</p>
+
+<a href="docs/screenshots/tasks.webp"><img src="docs/screenshots/tasks.webp" alt="SLPM 任务管理：KPI 卡片 + 任务看板 + 项目甘特图 + 智能详情面板" width="100%"></a>
+
+<sub>任务看板 · KPI 概览 · 项目甘特图 · 智能详情面板　——　真实运行截图，数据来自内置演示种子（6 人团队 / 28 个任务 / 3 个版本）</sub>
+
+</div>
+
+SLPM 是一个开箱即用的全栈项目管理系统：前端是高保真的 Liquid Glass 交互界面，后端基于 Node.js + Express + Prisma + PostgreSQL。它把「产品线 → 项目 → 任务」三层建模、看板 / 甘特 / 日历多视图、工时闭环、成本回款与领导驾驶舱串成一条完整链路，并内置 RBAC 职能角色、AI 任务建议（流式 SSE）、WebSocket 实时协同等生产能力。仓库自带演示数据种子，clone 下来几分钟就能看到截图里的全部界面。
+
+---
+
+## 核心能力
+
+| 能力 | 说明 |
+|------|------|
+| **三层建模** | 产品线 → 项目（工作区）→ 任务；跨项目需求池、版本规划与 Release Notes |
+| **多维视图** | 看板拖拽改阶段 · 甘特图（关键路径 / 自动跳过周末与节假日）· 燃尽图 · 月/周/日日历 |
+| **工时闭环** | 按任务登记 → 月度确认 → 预估偏差分析 → 一键导出 xlsx 月报 |
+| **经营视角** | 领导驾驶舱三张盘（经营 / 资源 / 交付）+ 合同额与回款节点进度 |
+| **AI 增强** | 任务建议流式输出（SSE）、Token 用量计量、AI 效能推演与风险矩阵 |
+| **生产级安全** | JWT 会话可吊销 · AES-256-GCM 加密存 Key · 接口限流 · 审计日志 · IDOR 防护 |
+
+---
+
+## 界面一览
+
+> 全部截图取自真实运行的系统。按下文 [快速启动](#快速启动) 灌入演示数据并用演示账号登录，即可复现同样的界面。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/overview.webp"><img src="docs/screenshots/overview.webp" alt="项目总览" width="100%"></a>
+      <p><b>项目总览</b><br>28 个任务完成 71%，里程碑进度、团队负荷、潜在阻塞点与截止日预警一屏聚合。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/product.webp"><img src="docs/screenshots/product.webp" alt="产品管理" width="100%"></a>
+      <p><b>产品管理</b><br>一条产品线聚合 28 条需求，按 v1.0 / v1.5 / v2.0 版本与四阶段状态筛选。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/analytics.webp"><img src="docs/screenshots/analytics.webp" alt="智能分析" width="100%"></a>
+      <p><b>智能分析</b><br>交付漏斗（需求评审 75% → 测试验证 43%）、任务吞吐、成员效能矩阵与风险扫描。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/schedule.webp"><img src="docs/screenshots/schedule.webp" alt="日程管理" width="100%"></a>
+      <p><b>日程管理</b><br>月 / 周 / 日三视图，迭代回顾、每日站会、发布评审一目了然，支持冲突预警与 ICS 导出。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/collaboration.webp"><img src="docs/screenshots/collaboration.webp" alt="团队协作" width="100%"></a>
+      <p><b>团队协作</b><br>成员矩阵展示在办 / 已完成任务数与角色徽章，配合在线状态与一键指派。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/knowledge.webp"><img src="docs/screenshots/knowledge.webp" alt="知识库" width="100%"></a>
+      <p><b>知识库</b><br>分类目录 + Markdown 正文，支持置顶、阅读量统计、收藏与回收站恢复。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" alt="设置中心" width="100%"></a>
+      <p><b>设置中心</b><br>深色 / 亮色双模式、3 套主题色、玻璃模糊强度与字体缩放，偏好随账号持久化。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/login.webp"><img src="docs/screenshots/login.webp" alt="登录页" width="100%"></a>
+      <p><b>登录与安全</b><br>液态玻璃登录卡片，注册 / 登录 / 忘记密码一体；JWT 会话可随时吊销。</p>
+    </td>
+  </tr>
+</table>
+
+### 亮色主题
+
+> 在设置中心切到「亮色 · 晨雾液态玻璃」，全站即时换肤——强调色、玻璃模糊强度独立可调，偏好随账号持久化，无需刷新。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/light-tasks.webp"><img src="docs/screenshots/light-tasks.webp" alt="任务管理（亮色）" width="100%"></a>
+      <p><b>任务管理 · 亮色</b><br>同一张看板换上浅色底，四张 KPI 卡、分组任务与右侧智能详情面板的层次依然清晰。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/light-overview.webp"><img src="docs/screenshots/light-overview.webp" alt="项目总览（亮色）" width="100%"></a>
+      <p><b>项目总览 · 亮色</b><br>浅色下的数据看板：71% 总进度、阶段完成率、成员负荷条与截止日预警对比依旧分明。</p>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -15,7 +119,7 @@ SLPM 是一个全栈项目管理系统，前端基于高保真 Liquid Glass 交�
 | 前端数据 | TanStack Query + axios · socket.io-client |
 | 前端路由 | React Router v6 |
 | 后端 | Node.js · Express · TypeScript · socket.io |
-| ORM | Prisma 5 · PostgreSQL 16（15 个迁移） |
+| ORM | Prisma 5 · PostgreSQL 16（27 个迁移） |
 | 认证 | 邮箱密码 + bcrypt + JWT · 忘记密码（一次性重置 token）· 会话可吊销（tokenVersion） |
 | AI | OpenAI 兼容 chat/completions（流式 SSE） |
 | 文件存储 | multer 本地磁盘 · workspace 隔离 · 头像上传 |
@@ -25,6 +129,9 @@ SLPM 是一个全栈项目管理系统，前端基于高保真 Liquid Glass 交�
 ---
 
 ## 功能矩阵
+
+<details>
+<summary><b>完整功能演进（P0 → R3.2，点击展开）</b></summary>
 
 ### 第一期：地基 + 核心闭环
 - 用户注册/登录（邮箱密码 + JWT）· 登录态持久化
@@ -57,11 +164,14 @@ SLPM 是一个全栈项目管理系统，前端基于高保真 Liquid Glass 交�
 | R3.1 | **领导驾驶舱（Executive Dashboard）**：新角色 `executive`（system_admin 组织架构授予/撤销 + 审计）· `/executive` 三张盘（经营：项目阶段漏斗 / 资源：部门工时 + 成员 Top10 / 交付：项目健康度 + 逾期 Top10）· 实时聚合 + 统计时点标注 · 侧边栏/⌘K 入口 · executive 默认着陆 · 非高管 403 友好降级。顺带修复：演示种子死代码、关联产品线缓存失效缺失、工作区切换缓存缺失、减弱动效开关、prisma seed 死配置 |
 | R3.2 | **成本与回款（轻量财务）**：项目合同额 + 回款节点（到账登记/撤销、paid/overdue/pending 三态、进度条、到期站内信提醒 3 天去重）· 部门成本单价（元/工时）→ 项目人力成本合计/按月曲线/成员成本表（PM/Admin）· 驾驶舱经营盘补合同总额/回款进度、交付盘补全局与项目级人力成本 |
 
+</details>
+
 ---
 
 ## 快速启动
 
 ### 前提
+
 - Node.js ≥ 20 · PostgreSQL 16（运行中）
 - 创建数据库 `slpm`
 
@@ -72,6 +182,7 @@ cd slpm-server
 cp .env.example .env          # 编辑 .env 填入数据库密码 + AI_ENCRYPTION_KEY
 npm install
 npx prisma migrate deploy
+npm run seed:projects         # 可选：灌入截图中的演示数据（6 人团队 / 28 任务 / 3 版本）
 npm run dev                   # → http://localhost:8080
 ```
 
@@ -84,7 +195,21 @@ npm install
 npm run dev                   # → http://localhost:3000
 ```
 
-浏览器打开 `http://localhost:3000` → 注册 → 自动登录 → 开始使用。
+浏览器打开 `http://localhost:3000`，用下面的演示账号登录，即可看到 [界面一览](#界面一览) 中的全部页面。
+
+### 演示账号
+
+| 账号 | 姓名 · 角色 | 密码 |
+|------|-------------|------|
+| `zhangsan@slpm.local` | 张三 · 产品负责人 / 系统管理员 | `demo1234` |
+| `lisi@slpm.local` | 李四 · 前端工程师 | `demo1234` |
+| `wangwu@slpm.local` | 王五 · 后端工程师 | `demo1234` |
+| `zhaoliu@slpm.local` | 赵六 · UI/UX 设计师 | `demo1234` |
+| `sunqi@slpm.local` | 孙七 · 测试工程师 | `demo1234` |
+| `zhouba@slpm.local` | 周八 · DevOps 工程师 | `demo1234` |
+| `demo@slpm.local` | 演示账号 | `demo1234` |
+
+> 演示数据由 `npm run seed:projects` 生成，统一口令可用环境变量 `DEMO_PASSWORD` 覆盖。**生产环境请勿保留演示账号。**
 
 #### 局域网访问（团队演示）
 
@@ -103,12 +228,14 @@ npx playwright install chromium   # 首次：下载浏览器
 npm run test:e2e            # 3 个冒烟用例（需前后端已启动）
 ```
 
+---
 
 ## 项目结构
 
 ```
-D:\VibeCode\xmgl\
-├── slpm-src\         # 前端 SPA
+slpm/
+├── docs/screenshots/       # README 界面截图（WebP）
+├── slpm-src/               # 前端 SPA
 │   ├── src/
 │   │   ├── components/     # 布局 · 看板 · 甘特图 · 弹窗 · UI 组件
 │   │   ├── context/        # Auth · App 全局状态
@@ -117,7 +244,7 @@ D:\VibeCode\xmgl\
 │   │   └── types/          # TypeScript 类型定义
 │   ├── vite.config.ts
 │   └── package.json
-├── slpm-server\      # 后端 API
+├── slpm-server/            # 后端 API
 │   ├── src/
 │   │   ├── config/         # 环境变量
 │   │   ├── middleware/     # auth · workspace · product · admin · error
@@ -127,9 +254,10 @@ D:\VibeCode\xmgl\
 │   │   └── lib/            # prisma · jwt · crypto · notify · ws · seed
 │   ├── prisma/
 │   │   ├── schema.prisma   # 数据模型
-│   │   └── migrations/     # 15 个迁移
+│   │   ├── migrations/     # 27 个迁移
+│   │   └── db_scripts/
 │   └── package.json
-├── e2e\               # Playwright 冒烟测试
+├── e2e/                    # Playwright 冒烟测试
 ├── playwright.config.ts
 ├── 全栈项目启动指南.md
 └── README.md
