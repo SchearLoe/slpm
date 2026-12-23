@@ -5,6 +5,7 @@ import {
   Layers, CheckSquare, LayoutDashboard, FileText, Calendar, Users, BarChart3,
   BookOpen, Settings, Plus, Command as CommandIcon, Bell, Timer, Crown,
   FileBarChart2,
+  Globe2,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -21,6 +22,7 @@ import { TaskDetailPage } from '@/pages/TaskDetailPage';
 import { TimeLogsPage } from '@/pages/TimeLogsPage';
 import { ExecutiveDashboardPage } from '@/pages/ExecutiveDashboardPage';
 import { ReportsPage } from '@/pages/ReportsPage';
+import { PortalPage } from '@/pages/PortalPage';
 import { useAuth } from '@/context/AuthContext';
 import { NewTaskModal } from '@/components/modals/NewTaskModal';
 import { EditTaskModal } from '@/components/modals/EditTaskModal';
@@ -46,6 +48,7 @@ const TAB_ORDER: NavTab[] = [
   'settings',
   'executive',
   'reports',
+  'portal',
 ];
 
 const PATH_TO_TAB: Record<string, NavTab> = {
@@ -61,6 +64,7 @@ const PATH_TO_TAB: Record<string, NavTab> = {
   '/settings': 'settings',
   '/executive': 'executive',
   '/reports': 'reports',
+  '/portal': 'portal',
 };
 
 function MainLayout() {
@@ -113,6 +117,10 @@ function MainLayout() {
       // R3.3：报表中心（高管/超管全局；项目 PM/Admin 本项目，入口见侧栏）
       ...(user?.role === 'executive' || user?.role === 'system_admin' || currentRole === 'admin' || currentRole === 'pm'
         ? [{ id: 'nav-reports', title: '报表中心', subtitle: '周报 · 月报 · 工时三维透视 · 导出', icon: <FileBarChart2 className="w-4 h-4" />, section: '导航' as const, keywords: 'reports 报表 周报 月报 工时 透视 export', action: () => navigate('/reports') }]
+        : []),
+      // R3.4：客户门户（分享链接 + 验收单 + 交付物开放；pm/admin/高管/超管）
+      ...(user?.role === 'executive' || user?.role === 'system_admin' || currentRole === 'admin' || currentRole === 'pm'
+        ? [{ id: 'nav-portal', title: '客户门户', subtitle: '分享链接 · 验收单 · 交付物开放', icon: <Globe2 className="w-4 h-4" />, section: '导航' as const, keywords: 'portal 门户 客户 分享 验收 link', action: () => navigate('/portal') }]
         : []),
     ];
     const actions: CommandItem[] = [
@@ -181,6 +189,8 @@ function MainLayout() {
         return { title: '领导驾驶舱', subtitle: '经营 · 资源 · 交付三张盘 · 全局只读' };
       case 'reports':
         return { title: '报表中心', subtitle: '周报 · 月报 · 工时三维透视 · 一键导出 xlsx/pdf' };
+      case 'portal':
+        return { title: '客户门户', subtitle: '分享链接 · 阶段交付物开放 · 验收在线确认' };
     }
   };
 
@@ -219,6 +229,7 @@ function MainLayout() {
                 <Route path="/settings" element={<SettingsCenterPage />} />
                 <Route path="/executive" element={<ExecutiveDashboardPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/portal" element={<PortalPage />} />
                 <Route path="*" element={<Navigate to="/tasks" replace />} />
               </Routes>
             </RouteTransition>

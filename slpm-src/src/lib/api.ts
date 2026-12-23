@@ -38,8 +38,9 @@ api.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   // P1-2：注入当前工作区（auth/workspaces 自身的请求不需要，但加上无害）
+  // R3.4：显式传入 X-Workspace-Id 的请求（如客户门户按项目取文件）优先，不被覆盖
   const wsId = workspaceStore.get();
-  if (wsId) {
+  if (wsId && !config.headers['X-Workspace-Id']) {
     config.headers['X-Workspace-Id'] = wsId;
   }
   return config;

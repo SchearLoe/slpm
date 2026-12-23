@@ -4,6 +4,48 @@
 
 ---
 
+## 2026-12-23
+
+### R3.4：客户门户 —— 只读分享链接 / 阶段交付物开放 / 验收在线确认（姓名回传）
+
+按《功能演进计划.md》R3 主线推进 R3.4（原「对外协同（可选）」转正交付）。1 个数据库迁移（`20261223011851_r34_portal`）。签字回传形式经确认为**仅姓名输入**（无签字画板）；门户页为**亮色独立布局**（无侧栏/顶栏）。
+
+#### 数据模型
+
+- 新模型 `PortalShare`（分享链接）：`{ workspaceId, token(32 位 hex，免登录寻址), label, expiresAt?, revokedAt?, viewCount, lastViewedAt, createdBy }`。
+- 新模型 `AcceptanceRecord`（验收单）：`{ workspaceId, title, stage, description, status(pending/confirmed/void), fileIds[], signerName, comment, confirmedAt, confirmedIp, createdBy }`。
+- `FileRecord` 增加 `portalVisible`（客户可见开关）与 `stage`（阶段归属，如「初验」）。
+
+#### 后端
+
+- **门户路由**（`portal.routes.ts`，双挂载）：
+  - 管理端（`/api/workspaces`，admin/pm）：`GET /:id/portal` 聚合（shares + acceptances + visibleFileCount，验收单含关联交付物标题位）；分享链接 `POST/PATCH/DELETE .../portal/shares[/:id]`（生成/吊销/恢复/改名/改永久/删除）；验收单 `POST/PATCH/DELETE .../portal/acceptances[/:id]`（新建/改/作废/重开——重开清空签署人/删除；无效 fileIds 与空标题 400）；交付物 `PATCH .../portal/files/:fileId`（portalVisible + stage）。
+  - 公开端（`/api/portal`，token 免登录）：`GET /:token` 门户快照；`GET /:token/files/:fileId/download` 交付物下载（attachment 头；隐藏后 404）；`POST /:token/acceptances/:accId/confirm` 客户在线确认（signerName trim、备注、时间 + IP 落库；重复确认 409、空姓名/超长备注 400、不存在 404；管理端收验收确认通知）。
+- **最小披露快照**：项目基本要素（名称/阶段/客户/合同号/计划起止）+ 统计（任务/里程碑/进度）+ 已开放交付物 + 验收单 —— **不含成员/成本/工时**；分享行附访问计数与最近访问时间（best-effort 异步累计）。
+- 错误口径：无效/已删 token 404「分享链接不存在或已被删除」；吊销 403「分享链接已被吊销」；过期同 403 口径。
+
+#### 前端
+
+- **管理台门户页**（`PortalPage.tsx`，`/portal`）：「门户所属项目」选择器（跟随所选项目取数，显式 `X-Workspace-Id`）+ 三分区页签 —— 分享链接（生成/复制完整地址/吊销/恢复/删除、有效期与访问统计、状态徽标）；验收单（新建：标题/说明/交付物 chips 关联（≤20）、状态徽标待确认/已确认/作废、关联交付物展示、作废/重开/删除）；交付物开放（客户可见开关 + 阶段归属，toast 反馈）。
+- **客户门户页**（`CustomerPortalPage.tsx`，`/p/:token`）：亮色独立布局（无侧栏/顶栏，页脚「本门户由 SLPM 生成 · 只读视图（验收确认除外）」）—— 四统计卡、阶段交付物列表（下载链接）、验收中心（确认弹窗：签署人姓名 + 备注；确认后行内回显「签署人 · 时间 · 备注」）；无效 token / 已吊销降级页（复用后端错误文案）。
+- 新查询层 `portalQueries.ts`（管理端 `['portal', wsId]` / 客户端 `['portal-public', token]` 两族键；`usePortalFiles` 显式 X-Workspace-Id 跟随选择器）；入口：侧栏「客户门户」（pm/admin）+ ⌘K；`api.ts` 拦截器对**已显式指定** `X-Workspace-Id` 的请求不再覆盖（选择器与当前工作区解耦的关键）。
+
+#### 测试与修复
+
+- API 冒烟 `slpm-server/scripts/r34-smoke.mjs` **44/44 通过**：权限矩阵（PM 200、Dev/executive 403）、交付物上传 + 可见性、token 32 hex、有效期、快照最小披露、下载内容一致 + 附件头、隐藏后下载 404、访问计数、吊销/恢复/改名/改永久、验收单全链路（pending → 确认 trim/时间/IP/备注 → 重复 409 → 空名/超长 400 → 不存在 404 → 通知 → 作废 409 → 重开清空）、清理。
+- E2E 新增 `e2e/r34.spec.ts` **6/6 通过**（30.0s）：世界准备（setupWorld 预清理 + exact 匹配防严格模式冲突）、门户选择器联动、分享全链路、验收单全链路、交付物开放、token 降级页。
+- GUI 模拟操作实测（内嵌浏览器，截图存 `gui-test-screenshots/r34-t1~t6`）：T1 生成链接 + 复制（系统剪贴板取回完整地址验证）；T2 吊销 → 客户端降级「分享链接已被吊销」→ 恢复；T3 新建验收单（关联交付物 chips「已选 1/20」）；T4 交付物开放开关（未开放 ↔ 已开放）；T5 客户亮色门户 + 在线确认（签署人回显、待验收单 1→0）；T6 无效 token 降级页，全部走通。
+- 修复：**交付物列表不跟随选择器**（`usePortalFiles` 补显式 `X-Workspace-Id`，配合 `api.ts` 覆盖豁免）；**管理台聚合验收单缺关联交付物标题位**（前端验收单行渲染依赖 → 聚合补 `files[]`，冒烟 +1 断言）。
+- 前后端 `tsc --noEmit` 零错误。
+
+#### 已知限制
+
+- 签字回传为仅姓名输入（产品决策，无签字画板/图片签名）；后续如需画板可在确认弹窗内扩展。
+- 免登录快照按 token 寻址：持有链接者即可见（无二次鉴权）；viewCount 计数含重复/机器人流量；敏感项目建议配合有效期 + 吊销管理。
+- 内嵌浏览器（IAB）环境伪影：剪贴板 readText 拒绝、截图间歇 30s 超时、下载 sink 不可见（下载证据以响应头 + E2E 断言替代，见 TEST-ISSUES R3.4 轮）。
+
+---
+
 ## 2026-12-17
 
 ### R3.3：报表中心 —— 周报 / 月报自动生成 · 三维工时透视 · xlsx/pdf 导出

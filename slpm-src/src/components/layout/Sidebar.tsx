@@ -23,6 +23,7 @@ import {
   Timer,
   Crown,
   FileBarChart2,
+  Globe2,
 } from 'lucide-react';
 import { NavTab } from '@/types';
 import { clsx } from 'clsx';
@@ -44,6 +45,8 @@ const navItems: { id: NavTab; label: string; icon: React.ElementType; badge?: st
   { id: 'overview', label: '项目总览', icon: BarChart3 },
   // R3.3：报表中心（pm/admin 的 navOrder 含 reports；高管见下方补位注入；dev/qa/po 不入 navOrder 即隐藏）
   { id: 'reports', label: '报表中心', icon: FileBarChart2 },
+  // R3.4：客户门户（pm/admin 的 navOrder 含 portal；其余角色隐藏）
+  { id: 'portal', label: '客户门户', icon: Globe2 },
   // R1.1：工时统计（登记/确认/导出闭环）
   { id: 'timelogs', label: '工时统计', icon: Timer },
   { id: 'files', label: '文件归档', icon: FileText },

@@ -59,6 +59,9 @@ model User {
   ownedProducts          Product[]        @relation("ProductOwner")
   // P6-C：审计日志（作为操作者）
   auditLogs              AuditLog[]       @relation("AuditLogActor")
+  // R3.4：客户门户分享链接 / 验收单（作为创建者）
+  portalShares           PortalShare[]    @relation("PortalShareCreator")
+  acceptances            AcceptanceRecord[] @relation("AcceptanceCreator")
   // P7-C：关注的任务
   watchingTasks          TaskWatcher[]    @relation("TaskWatcherUser")
   // R1.1：登记的工时
@@ -358,6 +361,9 @@ model Workspace {
   holidays      Holiday[]
   // R3.2：合同回款节点
   paymentNodes  PaymentNode[]
+  // R3.4：客户门户（分享链接 + 验收单）
+  portalShares  PortalShare[]
+  acceptances   AcceptanceRecord[]
 }
 
 // ============ R3.2：回款节点（轻量财务） ============
@@ -463,6 +469,9 @@ model FileRecord {
   // R2.0：回收站软删除标记（null=正常；非 null=在回收站，彻底删除时才清磁盘）
   archivedAt     DateTime?
   archivedBy     String? // 移入回收站的操作者
+  // R3.4：客户门户可见性（true = 分享链接的客户可见可下载；stage = 归属阶段标签，如「初验」）
+  portalVisible  Boolean @default(false)
+  stage          String  @default("")
 
   versions FileVersion[]
 
@@ -645,4 +654,52 @@ model AuditLog {
   @@index([action])
   @@index([workspaceId])
   @@index([createdAt])
+}
+
+// ============ R3.4：客户门户 ============
+// PortalShare：免登录只读分享链接（token 寻址）。视图统计 viewCount/lastViewedAt；
+// expiresAt 为空 = 永久有效；revokedAt 非空 = 已吊销（门户页降级为「链接已失效」）。
+
+model PortalShare {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  token        String    @unique // 32 位随机 hex（URL 安全，不可枚举）
+  label        String    @default("") // 备注名（如「XX 银行客户」），便于多链接管理
+  expiresAt    DateTime? // 到期时间（null = 不过期）
+  revokedAt    DateTime? // 吊销时间（null = 有效）
+  revokedBy    String? // 吊销操作者
+  viewCount    Int       @default(0) // 门户页访问计数（best-effort，每次 GET +1）
+  lastViewedAt DateTime?
+  createdBy    String
+  creator      User      @relation("PortalShareCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([workspaceId])
+}
+
+// AcceptanceRecord：阶段验收单（客户在门户页确认，回传签署人姓名 + 备注）。
+// status：pending（待确认）/ confirmed（已确认）/ void（作废，PM 撤销）。
+
+model AcceptanceRecord {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  title       String // 验收单标题（如「初验交付物确认」）
+  stage       String    @default("") // 归属阶段标签（如「初验」「终验」）
+  description String    @default("") // 验收内容说明
+  status      String    @default("pending") // pending | confirmed | void
+  fileIds     String[]  @default([]) // 关联交付物文件（FileRecord.id，须 portalVisible）
+  signerName  String    @default("") // 客户签署人姓名（确认时回传）
+  comment     String    @default("") // 客户确认备注
+  confirmedAt DateTime? // 确认时间
+  confirmedIp String? // 确认来源 IP（best-effort）
+  createdBy   String
+  creator     User      @relation("AcceptanceCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId])
+  @@index([status])
 }

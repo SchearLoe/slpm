@@ -28,6 +28,7 @@ import usersRoutes from './routes/users.routes.js';
 import executiveRoutes from './routes/executive.routes.js';
 import contractRoutes from './routes/contract.routes.js';
 import reportRoutes from './routes/report.routes.js';
+import portalRoutes, { portalPublicRoutes } from './routes/portal.routes.js';
 import { setupSocket } from './lib/ws.js';
 import { ensureSystemAdmin } from './lib/seed.js';
 import { errorHandler, notFound } from './middleware/error.js';
@@ -117,6 +118,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', workspaceRoutes);
 // R3.2：合同额 / 回款节点 / 人力成本（挂载在 workspaceRoutes 之后，路径不冲突）
 app.use('/api/workspaces', contractRoutes);
+// R3.4：客户门户（管理端分享链接/验收单/交付物可见性 + 客户端 token 寻址免登录）
+app.use('/api/workspaces', portalRoutes);
+app.use('/api/portal', portalPublicRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/schedules', scheduleRoutes);
 app.use('/api/articles', articleRoutes);

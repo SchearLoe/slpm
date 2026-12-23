@@ -10,7 +10,8 @@ export type NavTab =
   | 'settings'
   | 'product' // P3：产品管理（产品线聚合视图）
   | 'executive' // R3.1：领导驾驶舱（executive/system_admin 全局只读）
-  | 'reports'; // R3.3：报表中心（高管/超管全局；项目 PM/Admin 本项目）
+  | 'reports' // R3.3：报表中心（高管/超管全局；项目 PM/Admin 本项目）
+  | 'portal'; // R3.4：客户门户（分享链接 + 验收单 + 交付物开放）
 
 // P2-1：职能角色（P3 新增 po=产品经理）
 export type WsRole = 'admin' | 'pm' | 'dev' | 'qa' | 'po';
@@ -208,6 +209,9 @@ export interface FileRecord {
   createdAt: string; // ISO
   // R2.0：回收站软删除标记（null=正常；ISO=在回收站）
   archivedAt?: string | null;
+  // R3.4：客户门户可见性与阶段归属（PortalPage/门户页读取）
+  portalVisible?: boolean;
+  stage?: string;
 }
 
 // ============ 文件版本历史（P1-6） ============

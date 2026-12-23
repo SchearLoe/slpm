@@ -1,8 +1,27 @@
 # SLPM 全功能测试报告与问题记录
 
-> 测试时间：2026-12-17（R3.3 轮）· 测试方式：API 冒烟 + Playwright 专项回归 + GUI 模拟操作（真实 Chromium）
+> 测试时间：2026-12-23（R3.4 轮）· 测试方式：API 冒烟 + Playwright 专项回归 + GUI 模拟操作（真实 Chromium）
 > 测试账号：admin@slpm.local（system_admin）、chen_po@slpm.test（陈产品/PO）、wang_pm@slpm.test（王项目/PM）、li_dev@slpm.test（李开发/Dev）、zhao_qa@slpm.test（赵测试/QA）、liu_boss@slpm.test（刘总/高管），口令 Test1234（仅本地测试库）
-> 范围：R3.3 报表中心全链路（周报/月报/三维工时透视/xlsx·pdf 导出/权限矩阵）+ 既有全量回归
+> 范围：R3.4 客户门户全链路（分享链接生成/吊销/恢复、交付物开放、验收单在线确认姓名回传、token 降级页/权限矩阵）+ R3.4 专项 E2E
+
+## 〇六、R3.4 轮（2026-12-23）验证记录
+
+- API 冒烟 `r34-smoke.mjs` **44/44**：权限矩阵（PM 聚合 200、Dev/executive 403）、交付物上传 + 可见性（Dev 改 403）、token 32 位 hex、有效期 ≈7 天、快照最小披露（无成员/成本字段）、下载内容一致 + attachment 头、隐藏后下载 404、访问计数（viewCount≥2 + lastViewedAt）、吊销 → 公开 403「吊销」、恢复 + 改名 + 改永久、验收单全链路（pending → 确认 trim/时间/IP/备注 → 重复 409 → 空姓名 400 → 超长备注 400 → 不存在 404 → 管理端通知 → 作废 409 → 重开清空签署人）、清理（删除 + token 404 + purge）。
+- E2E `r34.spec` **6/6（30.0s）**：世界准备（setupWorld 预清理 r34-* 残留 + exact 匹配防严格模式冲突）、门户所属项目选择器联动（园区门禁系统）、分享全链路、验收单全链路、交付物开放、token 降级页。
+- GUI 模拟操作实测（ZCode 内嵌浏览器，黑盒，截图 `gui-test-screenshots/r34-t1~t6`，世界准备脚本 `r34-gui-prep.mjs`）：T0 liu_boss 空态基线 → T1 wang_pm 生成链接 + 复制（PowerShell 系统剪贴板取回完整地址 `/p/7cc58b51…`，兼证复制按钮）→ T2 吊销 → 客户端降级「分享链接已被吊销」→ 恢复 → 有效 → T3 新建验收单（交付物 chips「已选 1/20」→ 行「待确认」+ 关联交付物 + toast）→ T4 交付物开放开关（未开放 ↔ 已开放 + toast「已对客户开放/已对客户隐藏」）→ T5 客户亮色门户（四统计卡/阶段交付物/验收中心）+ 在线确认（签署人：张三客户回显、待验收单 1→0、无残留确认按钮）→ T6 无效 token「分享链接不存在或已被删除」。收尾清理 3×200。
+
+## 〇七、本轮发现并已修复的问题（R3.4 轮）
+
+| # | 严重度 | 模块 | 问题 | 修复 |
+|---|--------|------|------|------|
+| 1 | P2 中 | 客户门户 | **交付物列表不跟随「门户所属项目」选择器**：`api.ts` 拦截器以当前工作区覆盖显式 `X-Workspace-Id` → 选择器切项目后文件页仍取当前工作区文件 | 拦截器对已显式指定该头的请求豁免覆盖；`usePortalFiles` 显式传选择器 wsId |
+| 2 | P2 中 | 客户门户 | **管理台聚合验收单缺关联交付物标题位**：前端验收单行「关联交付物：…」渲染依赖 `files[]`，聚合未返回 | 聚合补 `files[]` 标题位；冒烟 +1 断言（43→44） |
+
+环境伪影（非产品问题，ZCode IAB）：
+- **剪贴板 readText 拒绝**（navigator.clipboard 权限）→ `powershell Get-Clipboard` 取回完整分享地址作复制证据。
+- **截图间歇 30s 超时**（本轮 2 次，1 次重试即恢复）：T4 隐藏态截图丢失，以行文本「…初验未开放」读数作证据；最终态截图在案。
+- **下载 sink 不可见**：`waitForEvent('download')` 超时、磁盘无产物 → 下载证据改三层：响应头（`Content-Disposition: attachment; filename="r34-gui.txt"`）+ E2E `suggestedFilename` 断言 + 冒烟内容/附件头断言。
+- **getByLabel 不识别 aria-label**（liquid UI 组件）+ **liquid-btn `locator.click()` 超时**（hit-test 证明无遮挡）→ 改坐标点击 / `[role=option]` 矩形转储选择。
 
 ## 〇四、R3.3 轮（2026-12-17）验证记录
 
