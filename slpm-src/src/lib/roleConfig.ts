@@ -31,7 +31,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-emerald-300 bg-emerald-400/15',
     landingPage: 'overview',
     defaultTaskFilter: 'all',
-    navOrder: ['overview', 'tasks', 'timelogs', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
+    navOrder: ['overview', 'reports', 'tasks', 'timelogs', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
     readOnlyPages: [],
   },
   dev: {
@@ -55,7 +55,7 @@ export const ROLE_CONFIGS: Record<WsRole, RoleConfig> = {
     color: 'text-violet-300 bg-violet-400/15',
     landingPage: 'overview',
     defaultTaskFilter: 'all',
-    navOrder: ['overview', 'tasks', 'timelogs', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
+    navOrder: ['overview', 'reports', 'tasks', 'timelogs', 'schedule', 'analytics', 'files', 'collaboration', 'knowledge', 'settings'],
     readOnlyPages: [],
   },
 };

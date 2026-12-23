@@ -22,6 +22,7 @@ import {
   Moon,
   Timer,
   Crown,
+  FileBarChart2,
 } from 'lucide-react';
 import { NavTab } from '@/types';
 import { clsx } from 'clsx';
@@ -41,6 +42,8 @@ interface SidebarProps {
 const navItems: { id: NavTab; label: string; icon: React.ElementType; badge?: string }[] = [
   { id: 'tasks', label: '任务管理', icon: Target },
   { id: 'overview', label: '项目总览', icon: BarChart3 },
+  // R3.3：报表中心（pm/admin 的 navOrder 含 reports；高管见下方补位注入；dev/qa/po 不入 navOrder 即隐藏）
+  { id: 'reports', label: '报表中心', icon: FileBarChart2 },
   // R1.1：工时统计（登记/确认/导出闭环）
   { id: 'timelogs', label: '工时统计', icon: Timer },
   { id: 'files', label: '文件归档', icon: FileText },
@@ -71,9 +74,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
   // R3.1：领导驾驶舱入口 —— 用户级角色 executive/system_admin 可见（不受工作区角色导航顺序影响）
   const isExecutiveUser = user?.role === 'executive' || user?.role === 'system_admin';
   const executiveNavItem: { id: NavTab; label: string; icon: React.ElementType; badge?: string } = { id: 'executive', label: '领导驾驶舱', icon: Crown };
-  const effectiveNavItems = isExecutiveUser && !baseNavItems.some((n) => n.id === 'executive')
+  const withExecutive = isExecutiveUser && !baseNavItems.some((n) => n.id === 'executive')
     ? [executiveNavItem, ...baseNavItems]
     : baseNavItems;
+  // R3.3：报表中心入口 —— 高管/超管（全局报表）或工作区 admin/pm（项目报表）可见；
+  // admin/pm 的 navOrder 已含 reports，这里只为高管补位（如其在工作区仅是普通成员）
+  const canSeeReports = isExecutiveUser || currentRole === 'admin' || currentRole === 'pm';
+  const effectiveNavItems = canSeeReports && !withExecutive.some((n) => n.id === 'reports')
+    ? (() => {
+        const idx = withExecutive.findIndex((n) => n.id === 'overview');
+        const copy = [...withExecutive];
+        copy.splice(idx >= 0 ? idx + 1 : copy.length, 0, { id: 'reports' as NavTab, label: '报表中心', icon: FileBarChart2 });
+        return copy;
+      })()
+    : withExecutive;
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [productExpanded, setProductExpanded] = useState(false);
   const [createWsOpen, setCreateWsOpen] = useState(false);

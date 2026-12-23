@@ -4,6 +4,7 @@ import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-
 import {
   Layers, CheckSquare, LayoutDashboard, FileText, Calendar, Users, BarChart3,
   BookOpen, Settings, Plus, Command as CommandIcon, Bell, Timer, Crown,
+  FileBarChart2,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -19,6 +20,7 @@ import { ProductManagementPage } from '@/pages/ProductManagementPage';
 import { TaskDetailPage } from '@/pages/TaskDetailPage';
 import { TimeLogsPage } from '@/pages/TimeLogsPage';
 import { ExecutiveDashboardPage } from '@/pages/ExecutiveDashboardPage';
+import { ReportsPage } from '@/pages/ReportsPage';
 import { useAuth } from '@/context/AuthContext';
 import { NewTaskModal } from '@/components/modals/NewTaskModal';
 import { EditTaskModal } from '@/components/modals/EditTaskModal';
@@ -43,6 +45,7 @@ const TAB_ORDER: NavTab[] = [
   'knowledge',
   'settings',
   'executive',
+  'reports',
 ];
 
 const PATH_TO_TAB: Record<string, NavTab> = {
@@ -57,6 +60,7 @@ const PATH_TO_TAB: Record<string, NavTab> = {
   '/knowledge': 'knowledge',
   '/settings': 'settings',
   '/executive': 'executive',
+  '/reports': 'reports',
 };
 
 function MainLayout() {
@@ -106,6 +110,10 @@ function MainLayout() {
       ...(user?.role === 'executive' || user?.role === 'system_admin'
         ? [{ id: 'nav-executive', title: '领导驾驶舱', subtitle: '经营 · 资源 · 交付三张盘', icon: <Crown className="w-4 h-4" />, section: '导航' as const, keywords: 'executive 驾驶舱 领导 dashboard 经营', action: () => navigate('/executive') }]
         : []),
+      // R3.3：报表中心（高管/超管全局；项目 PM/Admin 本项目，入口见侧栏）
+      ...(user?.role === 'executive' || user?.role === 'system_admin' || currentRole === 'admin' || currentRole === 'pm'
+        ? [{ id: 'nav-reports', title: '报表中心', subtitle: '周报 · 月报 · 工时三维透视 · 导出', icon: <FileBarChart2 className="w-4 h-4" />, section: '导航' as const, keywords: 'reports 报表 周报 月报 工时 透视 export', action: () => navigate('/reports') }]
+        : []),
     ];
     const actions: CommandItem[] = [
       { id: 'act-new-task', title: '新建任务', subtitle: '创建一个新任务', icon: <Plus className="w-4 h-4" />, section: '操作', keywords: 'new task create 新建 创建', shortcut: 'N', action: () => setIsNewTaskOpen(true) },
@@ -113,7 +121,7 @@ function MainLayout() {
       { id: 'act-upload', title: '上传文档', subtitle: '归档一个新文件', icon: <FileText className="w-4 h-4" />, section: '操作', keywords: 'upload file 文档 上传', action: () => navigate('/files') },
     ];
     return [...nav, ...actions];
-  }, [navigate, setIsNewTaskOpen]);
+  }, [navigate, setIsNewTaskOpen, currentRole, user?.role]);
 
   // P8：全局键盘快捷键（⌘K 命令面板 / N 新建任务 / Esc）
   useEffect(() => {
@@ -171,6 +179,8 @@ function MainLayout() {
         return { title: '设置中心', subtitle: '自定义液态玻璃视觉与协同偏好' };
       case 'executive':
         return { title: '领导驾驶舱', subtitle: '经营 · 资源 · 交付三张盘 · 全局只读' };
+      case 'reports':
+        return { title: '报表中心', subtitle: '周报 · 月报 · 工时三维透视 · 一键导出 xlsx/pdf' };
     }
   };
 
@@ -208,6 +218,7 @@ function MainLayout() {
                 <Route path="/knowledge" element={<KnowledgeBasePage />} />
                 <Route path="/settings" element={<SettingsCenterPage />} />
                 <Route path="/executive" element={<ExecutiveDashboardPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
                 <Route path="*" element={<Navigate to="/tasks" replace />} />
               </Routes>
             </RouteTransition>

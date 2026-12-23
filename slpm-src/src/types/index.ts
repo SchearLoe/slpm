@@ -9,7 +9,8 @@ export type NavTab =
   | 'knowledge'
   | 'settings'
   | 'product' // P3：产品管理（产品线聚合视图）
-  | 'executive'; // R3.1：领导驾驶舱（executive/system_admin 全局只读）
+  | 'executive' // R3.1：领导驾驶舱（executive/system_admin 全局只读）
+  | 'reports'; // R3.3：报表中心（高管/超管全局；项目 PM/Admin 本项目）
 
 // P2-1：职能角色（P3 新增 po=产品经理）
 export type WsRole = 'admin' | 'pm' | 'dev' | 'qa' | 'po';
@@ -528,6 +529,62 @@ export interface ProjectCostSummary {
     cost: number;
     priced: boolean;
   }[];
+}
+
+// ============ 报表中心（R3.3：周报/月报/三维工时透视） ============
+
+export interface ReportProject {
+  id: string;
+  name: string;
+  stage: string;
+  stageChanges: string[]; // 周期内流入的阶段（按时间序，来自审计日志）
+  clientName: string;
+  contractAmount: number | null;
+  tasks: { total: number; created: number; completed: number; overdue: number };
+  milestones: { total: number; due: number; dueDone: number; overdue: number };
+  hours: { total: number; members: { userId: string; name: string; department: string; hours: number }[] };
+  effort: { estimated: number; spent: number; deviation: number | null };
+  risks: {
+    overdueTasks: { label: string; title: string; assignee: string; deadline: string }[];
+    overdueMilestones: number;
+  };
+  payment: { planned: number; received: number; receivedInPeriod: number; dueInPeriod: number; progress: number | null };
+}
+
+export interface PeriodReport {
+  kind: 'week' | 'month';
+  period: { from: string; to: string; label: string };
+  scope: { workspaceId: string; name: string } | null;
+  generatedAt: string;
+  summary: {
+    projectCount: number;
+    activeCount: number;
+    tasksCreated: number;
+    tasksCompleted: number;
+    overdueTasks: number;
+    totalHours: number;
+    atRiskCount: number;
+    stageFunnel: { stage: string; count: number }[];
+    laborCost: number; // 周期工时 × 主属部门单价
+    unCostedHours: number; // 部门未设单价的工时
+    paymentReceivedInPeriod: number;
+    paymentDueInPeriod: number;
+    topMembers: { userId: string; name: string; department: string; hours: number }[];
+  };
+  projects: ReportProject[];
+}
+
+export interface HoursMatrix {
+  from: string;
+  to: string;
+  generatedAt: string;
+  columns: { id: string; name: string; total: number }[];
+  rows: {
+    name: string;
+    members: { userId: string; name: string; cells: Record<string, number>; total: number }[];
+    subtotal: number;
+  }[];
+  totalHours: number;
 }
 
 // ============ 审计日志（P6-C） ============

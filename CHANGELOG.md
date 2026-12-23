@@ -4,6 +4,43 @@
 
 ---
 
+## 2026-12-17
+
+### R3.3：报表中心 —— 周报 / 月报自动生成 · 三维工时透视 · xlsx/pdf 导出
+
+按《功能演进计划.md》R3 主线推进 R3.3。**无数据库迁移、无 schema 变更**（纯既有业务表聚合）；slpm-server 新增依赖 `pdfkit`（+ `@types/pdfkit`）。
+
+#### 后端
+
+- **报表路由**（`report.routes.ts`，挂载于 `/api/reports`）：
+  - `GET /weekly?date=&workspaceId=`：项目周报 —— 锚点日期所在周一~周日（本地时区）。逐项目聚合：当前阶段 + 周期内阶段流转（审计 `workspace_stage_change`）、任务新增/完成/逾期、里程碑到期/达成/逾期、周期工时与成员分布、工时偏差、R3.2 回款（本期到账 / 到期未回）；汇总层含风险项目计数、成员工时 Top10、阶段漏斗。
+  - `GET /monthly?month=&workspaceId=`：项目月报 —— 自然月口径，另含人力成本（周期工时 × 成员主属部门单价 + 未计费工时）与回款经营条。
+  - `GET /hours-matrix?from=&to=&workspaceId=`：「项目 × 部门 × 人」三维工时透视 —— 行=部门→成员（含部门小计、未分配部门），列=项目（按工时降序）+ 合计，总合计。口径：**按成员主属部门归集，一人一行，合计可加总**（与成本单价同口径；区别于驾驶舱资源盘的多部门重复计入口径）。
+  - `GET /export?type=weekly|monthly|hours&format=xlsx|pdf&...`：导出 —— xlsx 走 exceljs（周报/月报：报表信息 + 项目进展 + 成员工时三 sheet；透视：矩阵单 sheet 含小计/合计行）；pdf 走 pdfkit 自绘表格（摘要 → 项目进展 → 成员工时 Top10 → 逾期任务 → 口径页脚；透视表横版）。中文字体按候选链探测系统单体 TTF（msyh/simhei/Deng/simfang/simkai，TTC 集合 pdfkit 0.21 不支持子集化），可用环境变量 `REPORT_PDF_FONT` 指定。导出写审计 `report_export`。
+- **权限口径**（对齐 R2.4/R3.1/R3.2）：全局报表 executive/system_admin；项目报表该项目 admin/pm（高管可查任意项目）；导出同口径；其余 403。
+- 聚合口径：周期内完成 = 当前已完成且周期内有更新（快照口径，统一覆盖单任务完成/批量改状态两条路径）；周期内新增 = createdAt 落在周期；逾期与里程碑逾期截至统计时点。
+
+#### 前端
+
+- **报表中心页**（`/reports`，`ReportsPage.tsx`）：周报 / 月报 / 工时透视三视图切换；周期选择（周锚点日期 / 月份 / 透视起止）；范围选择器（高管「全部项目 + 全部项目清单」，PM/Admin 仅自己管理的项目）；KPI 四卡 + 口径说明条（统计周期 / 统计范围 / 统计时点 / 口径注释）+ 项目卡网格（阶段徽标、四格指标、成员工时 chips）+ 成员工时 Top10 + 逾期任务清单 + 月报经营条（人力成本 / 回款）；透视表横向滚动（min-w-max 保证固定列不被压扁）；非 PM/Admin 用户友好空态，非高管默认定位到自己管理的第一个项目。
+- 入口：侧栏「报表中心」（pm/admin navOrder + executive/system_admin 用户级补位注入，dev/qa/po 在项目工作区不可见）；⌘K 命令面板同步接入。
+- 新 Hook：`useWeeklyReport` / `useMonthlyReport` / `useHoursMatrix` / `downloadReportExport`（blob 下载，解析 Content-Disposition 文件名）。
+
+#### 测试与修复
+
+- API 冒烟 `slpm-server/scripts/r33-smoke.mjs` **36/36 通过**：权限矩阵（exec 全局/项目 200、PM 全局 403/项目 200、Dev 403、导出 403）、参数校验 400 ×7、工时联动精确断言（登记 1.5h → 周报/透视合计 +1.5 → 删除回落）、月报成本字段、导出 6 组（xlsx PK 魔数 / pdf %PDF- 魔数 + 附件头）。
+- E2E 新增 `e2e/r33.spec.ts` 4 用例：executive 三视图渲染 + xlsx/pdf 下载文件名断言；system_admin ⌘K 跳转；PM 范围选择器定位项目 + 导出；Dev 在项目工作区无入口（侧栏 + ⌘K 双确认）+ 直达 /reports 落到个人工作区报表。
+- GUI 模拟操作实测（内嵌浏览器，截图存 `gui-test-screenshots/r33-t01~t11`）：登录 → 周报 → 月报（回款 30 万/48 万经营条）→ 透视 → 导出 toast → 周期联动（锚点 12-10 → 周期 12-07~12-13）→ 范围联动 → Dev 权限显隐，全部走通。
+- 修复：**透视表多列布局**（项目列极多时部门/成员固定列被压成竖排 → `min-w-max` + 固定列 nowrap，横向滚动查看）；**r24.spec 测试基建**（`ensureUser` 直接复用磁盘缓存 token，JWT 7 天过期后 401 → 补 `/auth/me` 校验 + 登录兜底）。
+- 前后端 `tsc --noEmit` 零错误。
+
+#### 已知限制
+
+- pdfkit 0.21 对 TTC 字体集合（如微软雅黑 msyh.ttc）不支持子集化，中文 PDF 使用候选链中的单体 TTF（黑体 simhei 优先级最高可用）；如需雅黑风格可自备单体 TTF 并设 `REPORT_PDF_FONT`。
+- 内嵌浏览器（ZCode IAB）隐藏页签下 rAF 冻结的既有伪影影响路由切换动画与滚动交互（见 TEST-ISSUES 环境说明），真实浏览器不受影响。
+
+---
+
 ## 2026-12-01
 
 ### R3.2：成本与回款（轻量财务）—— 合同额 / 回款节点 / 人力成本

@@ -27,6 +27,7 @@ import departmentRoutes from './routes/department.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import executiveRoutes from './routes/executive.routes.js';
 import contractRoutes from './routes/contract.routes.js';
+import reportRoutes from './routes/report.routes.js';
 import { setupSocket } from './lib/ws.js';
 import { ensureSystemAdmin } from './lib/seed.js';
 import { errorHandler, notFound } from './middleware/error.js';
@@ -139,6 +140,8 @@ app.use('/api/departments', departmentRoutes);
 app.use('/api/users', usersRoutes);
 // R3.1：领导驾驶舱（executive/system_admin 只读聚合）
 app.use('/api/executive', executiveRoutes);
+// R3.3：报表中心（周报/月报/三维工时透视 + xlsx/pdf 导出）
+app.use('/api/reports', reportRoutes);
 // P6-C：审计日志（登录/成员变更/角色变更等）
 app.use('/api/audit', auditRoutes);
 

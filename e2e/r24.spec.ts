@@ -18,9 +18,19 @@ const C_EMAIL = 'r24-member@test.local'; // 普通成员（dev 角色）
 
 const tokenCacheLocal = new Map<string, boolean>();
 
-/** 固定邮箱账号：无缓存 token 时 API 注册一次（重跑复用） */
+/** 固定邮箱账号：缓存 token 须经 /auth/me 校验（JWT 7 天过期，旧缓存会 401）；失效先登录、再注册兜底 */
 async function ensureUser(request: APIRequestContext, email: string, name: string): Promise<string> {
-  if (cachedToken(email)) return cachedToken(email)!;
+  const cached = cachedToken(email);
+  if (cached) {
+    const me = await request.get('http://localhost:8080/api/auth/me', { headers: { Authorization: `Bearer ${cached}` } }).catch(() => null);
+    if (me?.ok()) return cached;
+  }
+  const loginRes = await request.post('http://localhost:8080/api/auth/login', { data: { email, password: PASSWORD } });
+  if (loginRes.ok()) {
+    const data = await loginRes.json();
+    cacheToken(email, data.token);
+    return data.token;
+  }
   const res = await request.post('http://localhost:8080/api/auth/register', {
     data: { email, password: PASSWORD, name },
   });

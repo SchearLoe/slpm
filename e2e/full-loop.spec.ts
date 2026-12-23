@@ -204,11 +204,11 @@ test('四角色全流程闭环：产品 → 项目 → 需求 → 开发 → 测
   await page.getByRole('button', { name: '登记工时' }).click();
   await expect(page.getByText(/已登记 3h 工时/)).toBeVisible({ timeout: 5000 });
 
-  // 评论 @赵测试
+  // 评论 @赵测试（同一文案会同时出现在评论流与实时通知条目里，任一可见即成立）
   const comment = page.getByPlaceholder(/发表评论/);
   await comment.fill('@赵测试 需求已进入开发实现，请先出用例');
   await comment.press('Enter');
-  await expect(page.getByText(/需求已进入开发实现，请先出用例/)).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText(/需求已进入开发实现，请先出用例/).first()).toBeVisible({ timeout: 5000 });
 
   // ========== 5. QA：提 Bug（指派李开发）→ Dev 修复回复 → QA 回归关闭 ==========
   await loginFast(page, request, QA_EMAIL);

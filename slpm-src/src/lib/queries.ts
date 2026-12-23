@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, ExecutiveDashboard, ContractInfo, PaymentNode, ProjectCostSummary, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser } from '@/types';
+import { TaskItem, TaskComment, TaskActivityEntry, WorkspaceMembership, WorkspaceMember, WorkspaceStage, ExecutiveDashboard, ContractInfo, PaymentNode, ProjectCostSummary, KnowledgeArticle, ArticleCategory, FileRecord, AppNotification, AiConfig, AiSuggestionResult, AiUsageSummary, WsRole, Product, ProductDetail, ProductVersion, ProductVersionStatus, ProductTaskItem, ProductMemberSummary, ProductStats, Tag, TagColor, TaskChecklistItem, AuditLog, TimeLog, TimeLogSummary, Holiday, Department, DirectoryUser, PeriodReport, HoursMatrix } from '@/types';
 
 // ============ 任务 ============
 
@@ -1701,4 +1701,75 @@ export function useDirectoryUsers() {
     },
     retry: false, // 非管理员 403 不重试
   });
+}
+
+// ==================== R3.3：报表中心 ====================
+
+// 周报聚合（高管/超管全局；项目 PM/Admin 传 workspaceId）
+export function useWeeklyReport(params: { date?: string; workspaceId?: string }, enabled = true) {
+  return useQuery({
+    queryKey: ['report-weekly', params.date ?? '', params.workspaceId ?? ''],
+    queryFn: async () => {
+      const res = await api.get<{ report: PeriodReport }>('/reports/weekly', { params });
+      return res.data.report;
+    },
+    enabled,
+    retry: false, // 403（无权限）不重试
+  });
+}
+
+// 月报聚合
+export function useMonthlyReport(params: { month?: string; workspaceId?: string }, enabled = true) {
+  return useQuery({
+    queryKey: ['report-monthly', params.month ?? '', params.workspaceId ?? ''],
+    queryFn: async () => {
+      const res = await api.get<{ report: PeriodReport }>('/reports/monthly', { params });
+      return res.data.report;
+    },
+    enabled,
+    retry: false,
+  });
+}
+
+// 项目 × 部门 × 人 三维工时透视
+export function useHoursMatrix(params: { from?: string; to?: string; workspaceId?: string }, enabled = true) {
+  return useQuery({
+    queryKey: ['report-hours-matrix', params.from ?? '', params.to ?? '', params.workspaceId ?? ''],
+    queryFn: async () => {
+      const res = await api.get<HoursMatrix>('/reports/hours-matrix', { params });
+      return res.data;
+    },
+    enabled,
+    retry: false,
+  });
+}
+
+export interface ReportExportQuery {
+  type: 'weekly' | 'monthly' | 'hours';
+  format: 'xlsx' | 'pdf';
+  date?: string;
+  month?: string;
+  from?: string;
+  to?: string;
+  workspaceId?: string;
+}
+
+// 报表导出（xlsx/pdf blob 下载；导出可能较慢，超时放宽到 60s）
+export async function downloadReportExport(query: ReportExportQuery): Promise<void> {
+  const res = await api.get('/reports/export', { params: query, responseType: 'blob', timeout: 60000 });
+  // 服务端 Content-Disposition 带文件名（vite 同源代理可读）；解析失败用兜底名
+  const cd = (res.headers?.['content-disposition'] as string | undefined) ?? '';
+  const mStar = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  const mPlain = /filename="?([^";]+)"?/i.exec(cd);
+  let name = '报表导出';
+  if (mStar) name = decodeURIComponent(mStar[1]);
+  else if (mPlain) name = /%[0-9A-Fa-f]{2}/.test(mPlain[1]) ? decodeURIComponent(mPlain[1]) : mPlain[1];
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
