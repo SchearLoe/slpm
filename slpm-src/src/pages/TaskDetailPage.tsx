@@ -42,8 +42,8 @@ export const TaskDetailPage: React.FC = () => {
           <h2 className="text-[15px] font-bold text-white truncate">
             {isLoading ? '加载任务…' : task?.title ?? '任务详情'}
           </h2>
-          {task && (
-            <p className="text-[11px] font-mono text-white/30">{task.id}</p>
+          {task?.number != null && (
+            <p className="text-[11px] font-mono text-white/30">T-{task.number}</p>
           )}
         </div>
       </motion.div>

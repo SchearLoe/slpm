@@ -67,9 +67,11 @@ export const TagPicker: React.FC<TagPickerProps> = ({ value, onChange, onManage 
               <button
                 type="button"
                 onClick={() => toggle(name)}
-                className="hover:bg-white/20 rounded-sm"
+                title={`移除标签「${name}」`}
+                aria-label={`移除标签 ${name}`}
+                className="hover:bg-white/20 rounded-sm p-0.5 -mr-0.5"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </span>
           );

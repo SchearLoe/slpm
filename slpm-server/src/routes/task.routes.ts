@@ -255,13 +255,13 @@ router.post(
       });
     }
 
-    // P1-1：写「创建任务」活动（失败仅丢日志，不影响主流程）
-    await prisma.taskActivity
-      .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '创建任务' } })
-      .catch(() => {});
-
-    // R2.0：创建者与被指派人自动关注（关注者后续收状态/评论动态）
-    await autoWatch(task.id, [req.user!.sub, task.assigneeId]);
+    // P1-1/R2.0：活动日志与自动关注互不依赖，并行执行缩短创建响应时间（SLPM-01）
+    await Promise.all([
+      prisma.taskActivity
+        .create({ data: { taskId: task.id, actorId: req.user!.sub, action: '创建任务' } })
+        .catch(() => {}),
+      autoWatch(task.id, [req.user!.sub, task.assigneeId]),
+    ]);
 
     // R2.0：autoWatch 在事务外执行，重查一次让响应带上 watchers（前端乐观缓存依赖它）
     const full = await prisma.task.findUnique({

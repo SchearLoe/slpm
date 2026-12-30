@@ -53,11 +53,13 @@ function deriveInsights(tasks: TaskItem[]): InsightItem[] {
   const day = 24 * 3600 * 1000;
   const insights: InsightItem[] = [];
 
-  // 1. 延期任务 → 高风险
-  const overdue = tasks.filter((t) => t.status === '已延期');
+  // 1. 逾期任务 → 高风险（SLPM-03：统一口径 = 未完成且截止日已过）
+  const overdue = tasks.filter(
+    (t) => t.status !== '已完成' && t.deadline && new Date(t.deadline).getTime() < now,
+  );
   if (overdue.length > 0) {
     insights.push({
-      title: `${overdue.length} 个任务已延期`,
+      title: `${overdue.length} 个任务已逾期`,
       level: '高',
       body: `「${overdue[0].title}」等 ${overdue.length} 项任务已延期，建议尽快确认阻塞原因并调整截止时间。`,
       score: 85,
@@ -95,14 +97,23 @@ function deriveInsights(tasks: TaskItem[]): InsightItem[] {
     });
   }
 
-  // 4. 负荷不均 → 建议
+  // 4. 负荷不均 → 建议（SLPM-11：仅在确有可分配的低负荷成员时才建议重新分配）
   const loads = computeMemberLoad(tasks);
   const top = loads[0];
-  if (top && top.inProgress >= 3) {
+  const lightest = loads.length >= 2 ? loads[loads.length - 1] : null;
+  if (top && top.inProgress >= 3 && lightest && lightest.inProgress < top.inProgress) {
     insights.push({
       title: `${top.name} 在办任务 ${top.inProgress} 项`,
       level: '中',
-      body: `${top.name} 当前在办任务最多，建议重新分配部分任务给负荷较低的成员。`,
+      body: `${top.name} 当前在办任务最多，${lightest.name} 在办 ${lightest.inProgress} 项，建议把部分任务重新分配给 ${lightest.name}。`,
+      score: 48,
+      kind: 'suggestion',
+    });
+  } else if (top && top.inProgress >= 3) {
+    insights.push({
+      title: `${top.name} 在办任务 ${top.inProgress} 项`,
+      level: '中',
+      body: `${top.name} 当前在办任务较多，建议先排优先级、拆分大任务，或为项目补充成员后再分担。`,
       score: 48,
       kind: 'suggestion',
     });

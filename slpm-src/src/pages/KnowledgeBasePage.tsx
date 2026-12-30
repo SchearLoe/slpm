@@ -93,7 +93,8 @@ export const KnowledgeBasePage: React.FC = () => {
       });
       setForm({ title: '', category: 'UI/UX 规范', body: '' });
       setCreateOpen(false);
-      setOpenArticle(article);
+      // SLPM-19：发布后留在列表（连续发布不用关阅读窗），新文章由列表刷新呈现
+      void article;
       show('文章已发布到知识库');
     } catch (err) {
       show(apiError(err, '发布失败'));

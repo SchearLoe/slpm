@@ -31,13 +31,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
 
   const [title, setTitle] = useState('');
   const [phase, setPhase] = useState<'需求评审' | '产品设计' | '开发实现' | '测试验证'>('需求评审');
-  const [priority, setPriority] = useState<Priority>('高');
+  const [priority, setPriority] = useState<Priority>('中');
   const [deadline, setDeadline] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagManageOpen, setTagManageOpen] = useState(false);
   const [versionId, setVersionId] = useState('');
   const [estimatedHours, setEstimatedHours] = useState('');
+  const [milestone, setMilestone] = useState(false);
   const [error, setError] = useState('');
   // R1.2：负责人选择器（默认自己）
   const membersQ = useWorkspaceMembers(currentWorkspace?.id);
@@ -52,6 +53,9 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // SLPM-01：提交中禁止重复提交，字段在下方 fieldset 一并锁定，
+    // 避免等待期间改输入被成功回调清掉、或连点建出重复任务。
+    if (createTask.isPending) return;
     if (!title.trim()) return;
     setError('');
 
@@ -62,6 +66,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
       status: '进行中',
       description: description || '暂无详细描述信息。',
       tags,
+      milestone,
     };
     // R1.2：负责人（空 = 默认指派给自己）
     if (assigneeId) payload.assigneeId = assigneeId;
@@ -82,13 +87,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
       const task = await createTask.mutateAsync(payload);
       // confetti 保留（视觉反馈，可由设置开关控制）
       if (enableConfetti) {
-        confetti({ particleCount: 55, spread: 62, origin: { y: 0.62 }, colors: ['#34d399', '#6ee7b7', '#a7f3d0', '#ffffff'] });
+        confetti({ particleCount: 24, spread: 55, origin: { y: 0.62 }, colors: ['#34d399', '#6ee7b7', '#a7f3d0', '#ffffff'] });
       }
       setTitle('');
       setDescription('');
       setTags([]);
       setVersionId('');
       setEstimatedHours('');
+      setMilestone(false);
       setAssigneeId('');
       onCreated?.(task);
       onClose();
@@ -103,12 +109,13 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
     <LiquidModal
       open={isOpen}
       onClose={onClose}
+      blockCloseWhileSubmitting={createTask.isPending}
       title="新增任务"
       subtitle="高效规划 · 智能协同 · 结果驱动"
       icon={<Plus className="w-5 h-5" />}
       footer={
         <div className="flex items-center justify-end gap-2">
-          <motion.button whileTap={{ scale: 0.96 }} type="button" onClick={onClose} className="h-10 px-4 rounded-full liquid-btn-ghost text-[12px] text-white/60">
+          <motion.button whileTap={{ scale: 0.96 }} type="button" onClick={onClose} disabled={createTask.isPending} className="h-10 px-4 rounded-full liquid-btn-ghost text-[12px] text-white/60 disabled:opacity-40">
             取消
           </motion.button>
           <motion.button
@@ -126,6 +133,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
       }
     >
       <form id="new-task-form" onSubmit={handleSubmit} className="space-y-3.5">
+        <fieldset disabled={createTask.isPending} className="contents">
         <div>
           <label className="block text-[11px] text-white/40 mb-1.5">任务名称 <span className="text-emerald-300">*</span></label>
           <input className={field} required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="请输入任务标题..." />
@@ -212,6 +220,16 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
           <textarea className={`${field} resize-none`} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="输入更详细的需求说明..." />
         </div>
 
+        <label className="flex items-center gap-2 text-[12px] text-white/70 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={milestone}
+            onChange={(e) => setMilestone(e.target.checked)}
+            className="w-3.5 h-3.5 accent-emerald-400"
+          />
+          标记为里程碑（计入甘特菱形与里程碑统计）
+        </label>
+
         <div>
           <label className="block text-[11px] text-white/40 mb-1.5">标签</label>
           <TagPicker value={tags} onChange={setTags} onManage={() => setTagManageOpen(true)} />
@@ -222,6 +240,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({ isOpen, onClose, onC
             {error}
           </div>
         )}
+        </fieldset>
       </form>
       <TagManageModal open={tagManageOpen} onClose={() => setTagManageOpen(false)} />
     </LiquidModal>

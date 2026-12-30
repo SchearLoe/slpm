@@ -266,9 +266,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const ws = res.data.workspace;
     // 刷新 user.workspaces（让侧栏列表更新）
     await refreshUser();
-    workspaceStore.set(ws.id);
-    setCurrentWorkspaceId(ws.id);
-    qc.invalidateQueries({ queryKey: ['tasks'] });
+    // SLPM-02：复用切换工作区的完整缓存失效逻辑。原手写只失效 ['tasks']，
+    // 漏了甘特 ['tasks-deps'] 等，新建空工作区后甘特仍显示上一个工作区的任务。
+    setCurrentWorkspace(ws.id);
     return ws;
   };
 

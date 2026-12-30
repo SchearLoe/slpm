@@ -35,7 +35,13 @@ export function computeOverview(tasks: TaskItem[]): OverviewStats {
   const completed = countBy('已完成');
   const inProgress = countBy('进行中');
   const pending = countBy('待处理');
-  const overdue = countBy('已延期');
+  // SLPM-03：逾期统一口径 = 未完成且截止日已过（与后端 executive/report 路由一致）。
+  // 「已延期」是人工状态，不再等同于逾期；阻塞数仍按 已延期+待处理 计算。
+  const now = Date.now();
+  const overdue = tasks.filter(
+    (t) => t.status !== '已完成' && t.deadline && new Date(t.deadline).getTime() < now,
+  ).length;
+  const delayed = countBy('已延期');
 
   const phaseBreakdown = PHASES.map((phase) => ({
     phase,
@@ -56,7 +62,7 @@ export function computeOverview(tasks: TaskItem[]): OverviewStats {
     completionRate: total === 0 ? 0 : Math.round((completed / total) * 100),
     phaseBreakdown,
     phaseCompletion,
-    blockedCount: overdue + pending,
+    blockedCount: delayed + pending,
   };
 }
 

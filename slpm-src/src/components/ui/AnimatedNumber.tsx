@@ -13,10 +13,11 @@ export const AnimatedNumber: React.FC<{
   decimals?: number;
   className?: string;
   suffix?: string;
-}> = ({ value, duration = 0.9, decimals = 0, className, suffix = '' }) => {
+}> = ({ value, duration = 0.25, decimals = 0, className, suffix = '' }) => {
   const reduced = useReducedMotion();
-  const [display, setDisplay] = useState(reduced ? value : 0);
-  const prev = useRef(0);
+  // SLPM-06：首次挂载直接显示真值，只在数值变化时短动画，避免读到中间错值
+  const [display, setDisplay] = useState(value);
+  const prev = useRef(value);
 
   useEffect(() => {
     if (reduced) {

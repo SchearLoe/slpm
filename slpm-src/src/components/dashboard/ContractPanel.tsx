@@ -256,7 +256,10 @@ export const ContractPanel: React.FC<{ workspaceId: string; canEdit: boolean; cl
               <span className="text-white/35">（{cost.totalHours} h 工时 × 部门单价）</span>
             </span>
             {cost.unpricedHours > 0 && (
-              <span className="text-amber-300/70">另有 {cost.unpricedHours} h 未计价（成员无主属部门或部门未设单价）</span>
+              <span className="text-amber-300/70">
+                另有 {cost.unpricedHours} h 未计价（成员无主属部门或部门未设单价）
+                <a href="/settings" className="ml-1 underline underline-offset-2 hover:text-amber-200">去设置部门单价</a>
+              </span>
             )}
             {cost.byMonth.length > 0 && (
               <span className="text-white/35">

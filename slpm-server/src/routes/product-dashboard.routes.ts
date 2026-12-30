@@ -169,7 +169,8 @@ router.get(
       a.total += 1;
       if (t.status === '进行中') a.inProgress += 1;
       if (t.status === '已完成') a.completed += 1;
-      if (t.status === '已延期' || (t.status !== '已完成' && t.deadline && t.deadline.getTime() < now)) a.overdue += 1;
+      // SLPM-03：逾期统一口径 = 未完成且截止日已过
+      if (t.status !== '已完成' && t.deadline && t.deadline.getTime() < now) a.overdue += 1;
       agg.set(t.assigneeId, a);
     }
 
@@ -233,7 +234,8 @@ router.get(
     for (const t of tasks) {
       total += 1;
       const isCompleted = t.status === '已完成';
-      const isOverdue = t.status === '已延期' || (!isCompleted && t.deadline && t.deadline.getTime() < now);
+      // SLPM-03：逾期统一口径 = 未完成且截止日已过
+      const isOverdue = !isCompleted && t.deadline && t.deadline.getTime() < now;
       if (isCompleted) completed += 1;
       if (t.status === '进行中') inProgress += 1;
       if (isOverdue) overdue += 1;

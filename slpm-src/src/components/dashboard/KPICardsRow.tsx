@@ -25,13 +25,16 @@ export const KPICardsRow: React.FC<{ onCardClick?: (t: string) => void }> = ({ o
   const liveCompleted = tasks.filter((t) => t.status === '已完成').length;
   const liveInProgress = tasks.filter((t) => t.status === '进行中').length;
   const livePending = tasks.filter((t) => t.status === '待处理').length;
-  const liveOverdue = tasks.filter((t) => t.status === '已延期').length;
+  // SLPM-03：逾期统一口径 = 未完成且截止日已过（与后端/总览一致），不再等同于「已延期」状态
+  const isOverdue = (t: (typeof tasks)[number]) =>
+    t.status !== '已完成' && !!t.deadline && new Date(t.deadline).getTime() < Date.now();
+  const liveOverdue = tasks.filter(isOverdue).length;
 
   const cards = [
     { title: '今日待办', count: livePending, unit: '项任务', tip: '待处理', delta: `共 ${livePending} 项`, up: true, icon: ClipboardList, overdue: false },
     { title: '进行中', count: liveInProgress, unit: '项任务', tip: '进行中', delta: `共 ${liveInProgress} 项`, up: true, icon: Activity, overdue: false },
     { title: '已完成', count: liveCompleted, unit: '项任务', tip: '已完成', delta: `共 ${liveCompleted} 项`, up: true, icon: CheckCircle2, overdue: false },
-    { title: '逾期任务', count: liveOverdue, unit: '项任务', tip: '已延期', delta: `共 ${liveOverdue} 项`, up: false, icon: AlertCircle, overdue: true },
+    { title: '逾期任务', count: liveOverdue, unit: '项任务', tip: '未完成且已过截止日', delta: `共 ${liveOverdue} 项`, up: false, icon: AlertCircle, overdue: true },
   ];
 
   const list =
@@ -42,7 +45,7 @@ export const KPICardsRow: React.FC<{ onCardClick?: (t: string) => void }> = ({ o
         : open === '已完成'
           ? tasks.filter((t) => t.status === '已完成')
           : open === '逾期任务'
-            ? tasks.filter((t) => t.status === '已延期')
+            ? tasks.filter(isOverdue)
             : [];
 
   return (

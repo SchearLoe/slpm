@@ -58,6 +58,15 @@ export const ProjectOverviewPage: React.FC = () => {
   };
   const saveProfile = async () => {
     if (!currentWorkspace) return;
+    // SLPM-08：计划日期完整性与顺序校验，避免静默存错（如只存开始、结束为空）
+    if (!!profileForm.planStart !== !!profileForm.planEnd) {
+      show('计划开始与计划完成需同时填写', 'warning');
+      return;
+    }
+    if (profileForm.planStart && profileForm.planEnd && profileForm.planEnd < profileForm.planStart) {
+      show('计划完成不能早于计划开始', 'warning');
+      return;
+    }
     try {
       await profileMut.mutateAsync({
         id: currentWorkspace.id,
@@ -155,14 +164,19 @@ export const ProjectOverviewPage: React.FC = () => {
   // P4-2/R1.1：进度燃尽 —— 支持两种口径：按任务数 / 按预估工时（横轴均为截止日序）
   const [burndownMetric, setBurndownMetric] = useState<'count' | 'hours'>('count');
   const burndown = useMemo(() => {
-    const withDeadline = tasks
-      .filter((t) => t.deadline)
+    // SLPM-09：截止日合理性过滤——年份敲错的异常截止日（如 2027/12/31）
+    // 不应把燃尽横轴与「最晚截止」拉飞；异常条数在副标题提示用户修正。
+    const maxSane = Date.now() + 2 * 365 * 24 * 3600 * 1000;
+    const allWithDeadline = tasks.filter((t) => t.deadline);
+    const withDeadline = allWithDeadline
+      .filter((t) => new Date(t.deadline!).getTime() <= maxSane)
       .sort((a, b) => new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime());
+    const excluded = allWithDeadline.length - withDeadline.length;
     const total = withDeadline.length;
     if (total === 0) return null;
     const totalHours = withDeadline.reduce((s, t) => s + (t.estimatedHours ?? 0), 0);
     if (burndownMetric === 'hours' && totalHours <= 0) {
-      return { unsupported: true as const, total, completed: 0, totalHours: 0, points: [], lastDeadline: withDeadline[withDeadline.length - 1].deadline! };
+      return { unsupported: true as const, total, completed: 0, totalHours: 0, points: [], excluded, lastDeadline: withDeadline[withDeadline.length - 1].deadline! };
     }
     const denom = burndownMetric === 'hours' ? totalHours : total;
     const W = 100;
@@ -184,6 +198,7 @@ export const ProjectOverviewPage: React.FC = () => {
         : remainingSum,
       totalHours,
       points,
+      excluded,
       lastDeadline: withDeadline[withDeadline.length - 1].deadline!,
     };
   }, [tasks, burndownMetric]);
@@ -534,7 +549,7 @@ export const ProjectOverviewPage: React.FC = () => {
                     className="p-3 rounded-2xl bg-black/25 border border-white/[0.06] text-left hover:bg-white/[0.04] transition-colors"
                   >
                     <div className="text-[11px] text-white/40 truncate">{m.name}</div>
-                    <div className="text-[18px] font-bold text-white mt-1">{m.inProgress + m.completed} 项</div>
+                    <div className="text-[18px] font-bold text-white mt-1">{m.total} 项</div>
                     <div className="text-[10px] font-mono text-cyan-300/70 mt-0.5">负荷 {m.load}%</div>
                   </button>
                 ))
@@ -556,6 +571,9 @@ export const ProjectOverviewPage: React.FC = () => {
                         ? `按预估工时 · 共 ${burndown.totalHours}h`
                         : `${burndown.total} 个有截止日期的任务 · 已完成 ${burndown.completed}`
                     : '无截止日期任务'}
+                  {burndown && burndown.excluded > 0 && (
+                    <span className="text-amber-300/80"> · {burndown.excluded} 条截止日异常已排除，请修正</span>
+                  )}
                 </span>
               </h3>
               <div className="flex items-center gap-0.5 liquid-pill p-1">
