@@ -215,6 +215,7 @@ export const TaskGroupList: React.FC = () => {
               { value: '进行中', label: '进行中' },
               { value: '已完成', label: '已完成' },
               { value: '待处理', label: '待处理' },
+              { value: '已延期', label: '已延期' },
             ]}
           />
           <motion.button

@@ -50,7 +50,7 @@ export const RouteTransition: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({ routeKey, direction = 1, children, className }) => (
-  <AnimatePresence mode="wait" custom={direction} initial={false}>
+  <AnimatePresence mode="popLayout" custom={direction} initial={false}>
     <motion.div
       key={routeKey}
       custom={direction}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isoToLocalInput } from '@/lib/datetime';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -83,7 +83,8 @@ function firstDayWeekday(year: number, month: number): number {
 }
 
 export const ScheduleManagementPage: React.FC = () => {
-  const { show, ToastEl } = useToast();
+  const { show, dismiss, ToastEl } = useToast();
+  const conflictToastRef = useRef<number>(-1);
   const createMut = useCreateSchedule();
   const updateMut = useUpdateSchedule();
   const deleteMut = useDeleteSchedule();
@@ -119,10 +120,18 @@ export const ScheduleManagementPage: React.FC = () => {
   const [pendingDelete, setPendingDelete] = useState<ApiEvent | null>(null);
 
   // 表单：用 datetime-local 字符串（YYYY-MM-DDTHH:mm）
+  // SLPM-08：默认时间——今天则取下一个整点（避免下午新建默认已过去的 10:00），
+  // 其他日期取 10:00；结束 = 开始 +1 小时。
+  const defaultTimes = (dateStr: string) => {
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const startHour = dateStr === todayStr ? Math.min(now.getHours() + 1, 22) : 10;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return { startInput: `${dateStr}T${pad(startHour)}:00`, endInput: `${dateStr}T${pad(startHour + 1)}:00` };
+  };
   const emptyForm = () => ({
     title: '',
-    startInput: `${selectedDate}T10:00`,
-    endInput: `${selectedDate}T11:00`,
+    ...defaultTimes(selectedDate),
     // P9-UX4：去掉假默认地点（原硬编码"线上会议室 Alpha"会污染每条新建日程）
     location: '',
     priority: '高' as '高' | '中' | '低',
@@ -147,8 +156,7 @@ export const ScheduleManagementPage: React.FC = () => {
   const openCreate = (dateStr = selectedDate) => {
     setForm({
       title: '',
-      startInput: `${dateStr}T10:00`,
-      endInput: `${dateStr}T11:00`,
+      ...defaultTimes(dateStr),
       location: '',
       priority: '高',
       attendees: '',
@@ -201,16 +209,17 @@ export const ScheduleManagementPage: React.FC = () => {
       if (editing) {
         const r = await updateMut.mutateAsync({ id: realId!, ...payload });
         show('日程已更新');
-        // P4-2：冲突预警
+        // P4-2：冲突预警（SLPM-15：先清旧警告，避免修正后旧提示残留）
+        dismiss(conflictToastRef.current);
         if (r.conflicts && r.conflicts.length > 0) {
-          show(`⚠️ 时间冲突：与「${r.conflicts[0].title}」等 ${r.conflicts.length} 个日程重叠`);
+          conflictToastRef.current = show(`⚠️ 时间冲突：与「${r.conflicts[0].title}」等 ${r.conflicts.length} 个日程重叠`, 'warning');
         }
       } else {
         const r = await createMut.mutateAsync(payload);
         show('日程已创建');
-        // P4-2：冲突预警
+        dismiss(conflictToastRef.current);
         if (r.conflicts && r.conflicts.length > 0) {
-          show(`⚠️ 时间冲突：与「${r.conflicts[0].title}」等 ${r.conflicts.length} 个日程重叠`);
+          conflictToastRef.current = show(`⚠️ 时间冲突：与「${r.conflicts[0].title}」等 ${r.conflicts.length} 个日程重叠`, 'warning');
         }
       }
       setSelectedDate(form.startInput.slice(0, 10));
@@ -478,7 +487,7 @@ export const ScheduleManagementPage: React.FC = () => {
         open={showCreate}
         onClose={() => { setShowCreate(false); setEditing(null); }}
         title={editing ? '编辑日程' : '预约新日程'}
-        subtitle={editing ? `ID · ${editing.id}` : '高效排期 · 冲突预警'}
+        subtitle={editing ? '调整时间将重新检测冲突' : '高效排期 · 冲突预警'}
         icon={<CalendarIcon className="w-5 h-5" />}
         footer={
           <div className="flex items-center justify-end gap-2">

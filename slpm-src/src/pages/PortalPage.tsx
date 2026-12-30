@@ -57,15 +57,19 @@ const shareStatus = (s: PortalShare): 'revoked' | 'expired' | 'active' => {
 };
 
 export const PortalPage: React.FC = () => {
-  const { workspaces } = useApp();
+  const { workspaces, currentWorkspace } = useApp();
   const { show, ToastEl } = useToast();
 
   // 我管理（admin/pm）的项目 —— 与报表中心同口径
   const managedWs = useMemo(() => workspaces.filter((w) => w.role === 'admin' || w.role === 'pm'), [workspaces]);
   const [wsId, setWsId] = useState('');
   useEffect(() => {
-    if (!wsId && managedWs.length > 0) setWsId(managedWs[0].id);
-  }, [managedWs, wsId]);
+    // SLPM-12：默认跟随当前工作区，避免误把旧项目的分享链接发给客户
+    if (!wsId && managedWs.length > 0) {
+      const preferred = managedWs.find((w) => w.id === currentWorkspace?.id);
+      setWsId((preferred ?? managedWs[0]).id);
+    }
+  }, [managedWs, wsId, currentWorkspace?.id]);
 
   const [section, setSection] = useState<Section>('shares');
 

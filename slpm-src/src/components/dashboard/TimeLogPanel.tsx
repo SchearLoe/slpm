@@ -21,7 +21,7 @@ interface TimeLogPanelProps {
 /** R1.1：任务详情面板的工时登记区块（列表 + 上报 + 锁定管理） */
 export const TimeLogPanel: React.FC<TimeLogPanelProps> = ({ task, onFlash }) => {
   const { user } = useAuth();
-  const { currentRole } = useApp();
+  const { currentRole, setSelectedTask } = useApp();
   const logsQ = useTaskTimeLogs(task.id);
   const createLog = useCreateTimeLog(task.id);
   const deleteLog = useDeleteTimeLog();
@@ -75,6 +75,8 @@ export const TimeLogPanel: React.FC<TimeLogPanelProps> = ({ task, onFlash }) => 
             onClick={async () => {
               try {
                 await timeLock.mutateAsync({ id: task.id, locked: false });
+                // SLPM-04：详情面板读 selectedTask 快照，须同步，否则解锁后表单仍不出现
+                setSelectedTask({ ...task, timeLocked: false });
                 onFlash?.('已解锁工时，成员可补录');
               } catch (err) {
                 onFlash?.(apiError(err, '解锁失败'));
@@ -92,6 +94,7 @@ export const TimeLogPanel: React.FC<TimeLogPanelProps> = ({ task, onFlash }) => 
             onClick={async () => {
               try {
                 await timeLock.mutateAsync({ id: task.id, locked: true });
+                setSelectedTask({ ...task, timeLocked: true });
                 onFlash?.('工时已重新锁定');
               } catch (err) {
                 onFlash?.(apiError(err, '操作失败'));

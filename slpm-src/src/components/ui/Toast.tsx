@@ -23,8 +23,9 @@ const VARIANT_STYLE: Record<ToastVariant, { wrap: string; icon: string; Icon: Re
     Icon: XCircle,
   },
   warning: {
-    wrap: 'bg-amber-500/15 border-amber-400/35 text-amber-100',
-    icon: 'text-amber-300',
+    // SLPM-15：深底高对比，浅色主题下也可读（原 amber-500/15 + amber-100 几乎看不清）
+    wrap: 'bg-amber-400/95 border-amber-300 text-amber-950',
+    icon: 'text-amber-900',
     Icon: AlertTriangle,
   },
   info: {
@@ -97,13 +98,14 @@ export function useToast() {
   // P8：修复计时 bug —— 旧实现每次 show 都新建 setTimeout 却不 clear 旧的，
   // 连续 show 两条时第一条的 timer 会把第二条提前清掉。现按 id 管理 timer。
   const push = React.useCallback(
-    (message: string, variant?: ToastVariant) => {
-      if (!message) return;
+    (message: string, variant?: ToastVariant): number => {
+      if (!message) return -1;
       const id = ++idRef.current;
       const v = variant ?? detectVariant(message);
       setItems((prev) => [...prev.slice(-3), { id, message, variant: v }]); // 最多堆叠 4 条
       const tm = setTimeout(() => dismiss(id), 3200);
       timersRef.current.set(id, tm);
+      return id;
     },
     [dismiss],
   );

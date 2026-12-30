@@ -36,6 +36,7 @@ export const EditTaskModal: React.FC = () => {
   const [tagManageOpen, setTagManageOpen] = useState(false);
   const [versionId, setVersionId] = useState('');
   const [estimatedHours, setEstimatedHours] = useState('');
+  const [milestone, setMilestone] = useState(false);
   const [error, setError] = useState('');
   // P8：删除任务二次确认（替代原生 confirm）
   const [deleteConfirm, setDeleteConfirm] = useState(false);
@@ -54,6 +55,7 @@ export const EditTaskModal: React.FC = () => {
     setTags(editingTask.tags ?? []);
     setVersionId(editingTask.productVersionId ?? '');
     setEstimatedHours(editingTask.estimatedHours != null ? String(editingTask.estimatedHours) : '');
+    setMilestone(!!editingTask.milestone);
     setError('');
   }, [editingTask]);
 
@@ -80,6 +82,7 @@ export const EditTaskModal: React.FC = () => {
         ...(versions.length > 0 ? { productVersionId: versionId || null } : {}),
         // P4-2：预估工时（可选；空串 → 清空）
         estimatedHours: estimatedHours.trim() ? Math.max(0, Number(estimatedHours)) : null,
+        milestone,
       });
       setSelectedTask(task); // 同步右侧详情
       setEditingTask(null);
@@ -236,6 +239,15 @@ export const EditTaskModal: React.FC = () => {
           <label className="block text-[11px] text-white/40 mb-1.5">详细描述</label>
           <textarea className={`${field} resize-none`} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
+        <label className="flex items-center gap-2 text-[12px] text-white/70 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={milestone}
+            onChange={(e) => setMilestone(e.target.checked)}
+            className="w-3.5 h-3.5 accent-emerald-400"
+          />
+          标记为里程碑（计入甘特菱形与里程碑统计）
+        </label>
         <div>
           <label className="block text-[11px] text-white/40 mb-1.5">标签</label>
           <TagPicker value={tags} onChange={setTags} onManage={() => setTagManageOpen(true)} />
@@ -267,7 +279,7 @@ export const EditTaskModal: React.FC = () => {
       onClose={() => setDeleteConfirm(false)}
       onConfirm={confirmDelete}
       variant="danger"
-      title={editingTask ? `删除任务 ${editingTask.id}？` : '删除任务？'}
+      title={editingTask ? `删除任务${editingTask.number ? ` T-${editingTask.number}` : ''}？` : '删除任务？'}
       description={editingTask ? `「${editingTask.title}」及其评论、活动记录将被永久删除，该操作不可恢复。` : ''}
       confirmText="确认删除"
     />

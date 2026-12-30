@@ -11,7 +11,7 @@ export const LoginPage: React.FC = () => {
   const { login, register: registerFn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string })?.from || '/tasks';
+  const from = (location.state as { from?: string })?.from || '/';
 
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
